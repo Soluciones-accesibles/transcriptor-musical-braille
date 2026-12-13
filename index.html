@@ -768,7 +768,8 @@ var B2M = (function () {
 
   function nonBlank(cells) { return cells.filter(function (c) { return c.d !== 0; }); }
   // a line with the final double bar (126 13): the piece ends there
-  function endsPieceLine(cells) { var nb = nonBlank(cells || []); for (var q = 0; q + 1 < nb.length; q++) if (nb[q].d === 0x23 && nb[q + 1].d === 0x05) return true; return false; }
+  // (126 13 3 is the double bar between sections, not the end)
+  function endsPieceLine(cells) { var c = cells || []; for (var q = 0; q + 1 < c.length; q++) if (c[q].d === 0x23 && c[q + 1].d === 0x05 && !(c[q + 2] && c[q + 2].d === 0x04)) return true; return false; }
   function hasHand(cells) {
     for (var i = 0; i + 1 < cells.length; i++) if ((cells[i].d === 40 || cells[i].d === 56) && cells[i + 1].d === HAND) return true;
     return false;
