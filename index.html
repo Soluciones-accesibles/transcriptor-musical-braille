@@ -758,6 +758,8 @@ var B2M = (function () {
   function isNoteCell(d) { return d !== null && d !== undefined && STEP_BY_UPPER.hasOwnProperty(d & 27); }
 
   function nonBlank(cells) { return cells.filter(function (c) { return c.d !== 0; }); }
+  // a line with the final double bar (126 13): the piece ends there
+  function endsPieceLine(cells) { var nb = nonBlank(cells || []); for (var q = 0; q + 1 < nb.length; q++) if (nb[q].d === 0x23 && nb[q + 1].d === 0x05) return true; return false; }
   function hasHand(cells) {
     for (var i = 0; i + 1 < cells.length; i++) if ((cells[i].d === 40 || cells[i].d === 56) && cells[i + 1].d === HAND) return true;
     return false;
@@ -765,13 +767,13 @@ var B2M = (function () {
   function isSigLine(cells) {
     var nb = nonBlank(cells);
     if (!nb.length) return false;
-    var i = 0, ok = false;
+    var i = 0, ok = false, keyOnly = false;
     var ds = cells.map(function (c) { return c.d; });
     while (i < ds.length) {
       var d = ds[i];
       if (d === 0) { i++; continue; }
       if ((d === 40 || d === 56) && ds[i + 1] === 9 && (ds[i + 2] === undefined || ds[i + 2] === 0)) { ok = true; i += 2; continue; }
-      if (d === SHARP || d === FLAT) { i++; continue; }
+      if (d === SHARP || d === FLAT || d === NATURAL) { i++; continue; }
       // metrónomo en la línea de la armadura: nota (con puntillo) 2356 y el número («⠹⠶⠼⠑⠚»)
       if (isNoteCell(d) && (ds[i + 1] === REPEAT || (ds[i + 1] === DOT && ds[i + 2] === REPEAT))) {
         var jm = i + (ds[i + 1] === DOT ? 3 : 2);
@@ -781,7 +783,9 @@ var B2M = (function () {
         var j = i + 1, up = 0;
         while (UPPER_DIGIT.hasOwnProperty(ds[j])) { j++; up++; }
         if (!up) return false;
-        if (ds[j] === SHARP || ds[j] === FLAT) { i = j + 1; continue; }
+        if (ds[j] === SHARP || ds[j] === FLAT) { keyOnly = true; i = j + 1; continue; }
+        // cancelación con becuadros y la armadura nueva («⠼⠙⠡⠣»: cuatro becuadros, un bemol)
+        if (ds[j] === NATURAL) { keyOnly = true; i = j + 1; continue; }
         var lo = 0;
         while (LOWER_DIGIT.hasOwnProperty(ds[j])) { j++; lo++; }
         if (!lo) return false;
@@ -789,7 +793,8 @@ var B2M = (function () {
       }
       return false;
     }
-    return ok;
+    // una línea con solo la armadura (cambio de tonalidad a mitad de la obra) también es de signatura
+    return ok ? true : (keyOnly ? 'key' : false);
   }
   function isPageLine(raw, cells) {
     var lead = raw.match(/^\s*/)[0].length;
@@ -979,6 +984,18 @@ var B2M = (function () {
             lines.push({ no: k + 1, raw: tr2, cells: cellsOf(tr2, mode), kind: 'text', textLike: true, lyric: true });
             return;
           }
+          // a short line of syllables («vó. En su») in a part that already has lyrics, between two music lines
+          var vocalCtx = false;
+          for (var pv = lines.length - 1; pv >= 0; pv--) { var Lv = lines[pv]; if (Lv.kind === 'sig' && !Lv.keyOnly) break; if (Lv.kind === 'text' && !Lv.lyric) break; if (Lv.kind === 'text' && Lv.lyric) { vocalCtx = true; break; } }
+          var lyrTok = function (t0) { return /^\{?[a-z($\/0)\]\\]+[.,;:?!]*$/.test(t0) && /[aeiou($\/0)]/.test(t0); };
+          var nextRaw = '';
+          for (var nx = k + 1; nx < rawLines.length; nx++) if (rawLines[nx].trim()) { nextRaw = rawLines[nx].trim(); break; }
+          var lastM = null;
+          for (var pm = lines.length - 1; pm >= 0; pm--) { if (/^(skip|page|blank)$/.test(lines[pm].kind)) continue; lastM = lines[pm]; break; }
+          if (vocalCtx && lastM && lastM.kind === 'music' && tr2.split(/\s+/).every(lyrTok) && nextRaw && !/^\{?[a-z($\/0)\]\\ .,;:?!]+$/.test(nextRaw)) {
+            lines.push({ no: k + 1, raw: tr2, cells: cellsOf(tr2, mode), kind: 'text', textLike: true, lyric: true });
+            return;
+          }
         }
         if (tr2 && !handStart) {
           var etoks = tr2.split(/\s+/);
@@ -989,7 +1006,12 @@ var B2M = (function () {
             var ES_SIG = /^(?:#[a-j]+[23]|[23]+)?(?:#[a-j]+[,;:*?+=<}>]+|[{%]c)$|^(?:#[a-j]+[23]|[23]{1,7})$/;
             var sgt = etoks.filter(function (t0, q0) { return q0 > 0 && ES_SIG.test(t0); })[0];
             var tp = etoks.filter(function (t0) { return t0 !== sgt; }).join(' ');
-            lines.push({ no: k + 1, raw: tp, cells: cellsOf(tp, mode), kind: 'text', textLike: true });
+            // inside a piece (after its signature or a music line) a line of words is the lyrics written above the music (Manual Internacional);
+            // the title of the next part, just before its signature, is turned back into text further down
+            var lastNB = null;
+            for (var pz = lines.length - 1; pz >= 0; pz--) { if (/^(skip|page|blank)$/.test(lines[pz].kind)) continue; lastNB = lines[pz]; break; }
+            var inPiece = !sgt && !!lastNB && ((lastNB.kind === 'music' && !endsPieceLine(lastNB.cells)) || lastNB.kind === 'sig' || (lastNB.kind === 'text' && !!lastNB.lyric));
+            lines.push({ no: k + 1, raw: tp, cells: cellsOf(tp, mode), kind: 'text', textLike: true, lyric: inPiece });
             if (sgt) lines.push({ no: k + 1, raw: sgt, cells: cellsOf(sgt, mode), kind: 'sig' });
             return;
           }
@@ -1003,7 +1025,7 @@ var B2M = (function () {
       var cells = cellsOf(r, mode);
       var o = { no: k + 1, raw: r, cells: cells, kind: 'music' };
       if (!nonBlank(cells).length) o.kind = 'blank';
-      else if (isSigLine(cells)) o.kind = 'sig';
+      else if (isSigLine(cells)) { o.kind = 'sig'; if (isSigLine(cells) === 'key') o.keyOnly = true; }
       else if (isPageLine(r, cells)) o.kind = 'page';
       o.hand = o.kind === 'music' && !opts.guitar && hasHand(cells);
       o.margin = marginNums && /^#[A-Ja-j]{1,3} /.test(r);
@@ -1012,12 +1034,15 @@ var B2M = (function () {
     });
     // Text before each signature line (titles of each piece)
     lines.forEach(function (l, idx) {
-      if (l.kind !== 'sig') return;
-      var k = idx - 1;
-      while (k >= 0) {
+      if (l.kind !== 'sig' || l.keyOnly) return; // a key change in the middle has no title before it
+      var k = idx - 1, taken = 0;
+      // the double bar that ends the previous part (126 13) stops the title: a vocal part without hand signs is not swallowed as text
+      var endsPiece = endsPieceLine;
+      while (k >= 0 && taken < 8) {
         var m = lines[k];
         if (m.kind === 'blank' || m.kind === 'page') { k--; continue; }
-        if (m.kind === 'music' && !m.hand && !/^\s*#/.test(m.raw)) { m.kind = 'text'; k--; continue; }
+        if (m.kind === 'text' && m.lyric) { m.lyric = false; taken++; k--; continue; }
+        if (m.kind === 'music' && !m.hand && !/^\s*#/.test(m.raw) && !endsPiece(m.cells)) { m.kind = 'text'; taken++; k--; continue; }
         break;
       }
     });
@@ -1458,6 +1483,13 @@ var B2M = (function () {
           var k = i + 1, up = '';
           while (k < end && UPPER_DIGIT.hasOwnProperty(cells[k].d)) { up += UPPER_DIGIT[cells[k].d]; k++; }
           if (up && k < end && (cells[k].d === SHARP || cells[k].d === FLAT)) { keyAt[sigIndex(cur)] = (cells[k].d === SHARP ? 1 : -1) * parseInt(up, 10); i = k + 1; continue; }
+          // cambio de armadura con cancelación: «⠼⠙⠡⠣» (cuatro becuadros y un bemol), «⠼⠃⠡» (vuelta a do mayor)
+          if (up && k < end && cells[k].d === NATURAL) {
+            var kn = k + 1, nk = 0, acc = 0;
+            if (kn < end && cells[kn].d === NUM) { var up2 = ''; kn++; while (kn < end && UPPER_DIGIT.hasOwnProperty(cells[kn].d)) { up2 += UPPER_DIGIT[cells[kn].d]; kn++; } if (up2 && kn < end && (cells[kn].d === SHARP || cells[kn].d === FLAT)) { acc = cells[kn].d; nk = parseInt(up2, 10); kn++; } }
+            else while (kn < end && (cells[kn].d === SHARP || cells[kn].d === FLAT) && (!acc || cells[kn].d === acc)) { acc = cells[kn].d; nk++; kn++; }
+            keyAt[sigIndex(cur)] = nk ? (acc === SHARP ? 1 : -1) * nk : 0; i = kn; continue;
+          }
           if (up && k < end && LOWER_DIGIT.hasOwnProperty(cells[k].d)) {
             var lo2 = '';
             while (k < end && LOWER_DIGIT.hasOwnProperty(cells[k].d)) { lo2 += LOWER_DIGIT[cells[k].d]; k++; }
@@ -3406,7 +3438,7 @@ var M2B = (function () {
       }); });
       return per.map(function (x) { return (x || []).sort().join(' '); });
     }
-    function lyr(sc) { var o = []; sc.parts.forEach(function (p) { p.measures.forEach(function (m, mi) { m.events.forEach(function (e) { if (e.lyric) o.push(mi + '@' + Math.round(e.onset / m.divisions * 48) + '=' + e.lyric.text.toLowerCase()); }); }); }); return o.join(' '); }
+    function lyr(sc) { var o = []; sc.parts.forEach(function (p) { p.measures.forEach(function (m, mi) { m.events.forEach(function (e) { if (e.lyric) o.push(mi + '@' + Math.round(e.onset / m.divisions * 48) + '=' + e.lyric.text.toLowerCase().replace(/\s*[‿_]\s*|\s+/g, ' ')); }); }); }); return o.join(' '); } // la sinalefa (‿) y el espacio valen igual
     var R;
     try {
       if (typeof PERCB !== 'undefined' && score.parts.length === 1 && score.parts[0].percussion && PERCB.detect(text, table === 'unicode' ? null : table)) R = { pieces: [PERCB.parse(text, { mode: table === 'unicode' ? null : table })] };
