@@ -1806,8 +1806,19 @@ var B2M = (function () {
         return true;
       });
     }).filter(function (b) { return b.join('').trim(); });
+    // una línea partida en dos dentro de un paréntesis («El campesino alegre (Álbum de la» / «juventud)»): se une con un espacio
+    bl = bl.map(function (b) {
+      var o = [];
+      b.forEach(function (t0) {
+        var prev = o[o.length - 1];
+        var open = prev && (prev.split('(').length > prev.split(')').length);
+        if (prev && open) o[o.length - 1] = prev.replace(/\s+$/, '') + ' ' + t0.trim();
+        else o.push(t0);
+      });
+      return o;
+    });
     piece.composer = composer; piece.instrument = instrument;
-    var TEMPO = /^(andante|andantino|allegro|allegretto|moderato|lento|largo|adagio|presto|vivo|vivace|tempo|grave|maestoso|larghetto|tranquillo)\b/i;
+    var TEMPO = /^(andante|andantino|allegro|allegretto|moderato|lento|largo|adagio|presto|vivo|vivace|tempo|grave|maestoso|larghetto|tranquillo|vigoroso|alegre|animado|moderado|despacio|tranquilo|r[aá]pido|ligero|lento|con moto|con brio|cantabile|cantando|espressivo|expresivo|dolce|grazioso|gracioso|scherzando|energico|en[eé]rgico|sostenuto|giocoso|marcato|lebhaft|langsam|m[aä]ssig|ruhig|schnell|frisch|munter|nicht|mit)\b/i;
     var NAME = /^([A-ZÁÉÍÓÚÑ][A-Za-záéíóúñü'’.\-]*\s){1,3}[A-ZÁÉÍÓÚÑ][A-Za-záéíóúñü'’\-]+$/;
     if (bl.length >= 3 && bl[bl.length - 1].length === 1 && TEMPO.test(bl[bl.length - 1][0]) && bl[0].length === 1 && bl[0][0].length <= 40 && NAME.test(bl[1][0])) {
       piece.title = bl[0][0];
@@ -1830,6 +1841,9 @@ var B2M = (function () {
       piece.subtitle = '';
     }
     if (credits.length) piece.subtitle = (piece.subtitle ? piece.subtitle + ' · ' : '') + credits.join(' ');
+    // «El campesino alegre (Álbum de la juventud)»: lo que va entre paréntesis pasa al subtítulo
+    var pm = (piece.title || '').match(/^(.{3,}?)\s*\(([^()]{3,})\)$/);
+    if (pm) { piece.title = pm[1]; piece.subtitle = pm[2] + (piece.subtitle ? ' · ' + piece.subtitle : ''); }
     if (!piece.composer && bl.length > 1 && bl[1].length === 1 && NAME.test(bl[1][0]) && piece.title === bl[0][0]) piece.composer = bl[1][0];
     if (!piece.title && opts.pageTitle) piece.title = opts.pageTitle;
     if (!piece.title && instrument) piece.title = instrument;
@@ -8884,7 +8898,8 @@ var PIANO = (function () {
     setEditor(txt, tbl);
     D.fileFmt = m === 'unicode' ? null : tbl;
     // el código musical: los números de compás al comienzo de las líneas son de BANA; si no los hay, el Manual Internacional
-    D.norm = stripMarginNumbers(B2M.toUnicode(txt, tbl)).n >= 2 ? 'ascii' : 'es';
+    // (en BANA van al comienzo de casi todos los sistemas; en archivos de la ONCE con piano a veces aparecen solo en algunos)
+    D.norm = looksBanaNumbered(B2M.toUnicode(txt, tbl)) ? 'ascii' : 'es';
     var changed = tbl !== prefs.table || D.norm !== prefs.table;
     D.book = !opts.noBook && (tbl === 'es') && BOOK.looksLikeBook(txt, 'es');
     D.kind = 'auto'; // el tipo de partitura vuelve a automático con cada archivo
@@ -9993,6 +10008,12 @@ var PIANO = (function () {
   }
   // los números de compás del margen izquierdo (BANA): signo de número, cifras superiores y un espacio al comienzo de la
   // línea; las paralelas siguientes del sistema empiezan con tantos espacios como ocupaba el número
+  function looksBanaNumbered(u) {
+    var n = stripMarginNumbers(u).n;
+    if (n < 2) return false;
+    var systems = u.split('\n').filter(function (l) { return /^[⠀ ]*(⠼[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]+[⠀ ]+)?⠨⠜/.test(l); }).length;
+    return !systems || n >= systems * 0.6;
+  }
   function stripMarginNumbers(u) {
     var lines = u.split('\n'), out = [], n = 0, pad = 0;
     var NUM = /^⠼[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]+(?=⠀|\s|$)/;
