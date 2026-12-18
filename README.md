@@ -2,6 +2,8 @@
 
 Convierte partituras de musicografía braille (.brf, .bra, .txt) a MusicXML, con la letra de las obras vocales, y de MusicXML a braille (.bra o .brf).
 
+Abre también los archivos .bmml de BME2 (Braille Music Editor 2): toma las notas, la letra, las ligaduras, la digitación y los matices que BME2 guarda junto a cada signo, y vuelve a escribir la música en braille con el código elegido (Manual Internacional o BANA 2015), o la exporta a MusicXML, MuseScore, LilyPond o MIDI.
+
 También trabaja con LilyPond:
 
 - Braille → LilyPond (.ly), además de MusicXML.
