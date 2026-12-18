@@ -215,9 +215,13 @@ table.keys td, table.keys th { padding: 6px 10px; border-bottom: 1px solid var(-
             </ul>
           </li>
           <li role="separator"></li>
-          <li role="none"><button role="menuitem" tabindex="-1" data-cmd="copyBrl" data-need="doc"><span class="chk"></span>Copiar el braille</button></li>
-          <li role="none"><button role="menuitem" tabindex="-1" data-cmd="copyXml" data-need="score"><span class="chk"></span>Copiar el código MusicXML</button></li>
-          <li role="none"><button role="menuitem" tabindex="-1" data-cmd="copyLy" data-need="score"><span class="chk"></span>Copiar el código LilyPond</button></li>
+          <li role="none" class="hassub"><button role="menuitem" tabindex="-1" aria-haspopup="menu" aria-expanded="false" data-sub="subCopy" data-need="doc"><span class="chk"></span>Copiar<span class="sc" aria-hidden="true">▸</span></button>
+            <ul class="menu sub" role="menu" id="subCopy" aria-label="Copiar" hidden>
+              <li role="none"><button role="menuitem" tabindex="-1" data-cmd="copyBrl" data-need="doc"><span class="chk"></span>El braille</button></li>
+              <li role="none"><button role="menuitem" tabindex="-1" data-cmd="copyXml" data-need="score"><span class="chk"></span>El código MusicXML</button></li>
+              <li role="none"><button role="menuitem" tabindex="-1" data-cmd="copyLy" data-need="score"><span class="chk"></span>El código LilyPond</button></li>
+            </ul>
+          </li>
           <li role="separator"></li>
           <li role="none"><button role="menuitem" tabindex="-1" data-cmd="close" data-need="doc"><span class="chk"></span>Cerrar la partitura</button></li>
         </ul>
