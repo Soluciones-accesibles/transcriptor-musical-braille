@@ -7229,8 +7229,10 @@ var BMML = (function () {
   var TYPES = [[16384, 'long'], [8192, 'breve'], [4096, 'whole'], [2048, 'half'], [1024, 'quarter'], [512, 'eighth'], [256, '16th'], [128, '32nd'], [64, '64th'], [32, '128th']];
   var DIV = 1024 * 105; // divisiones por negra en el MusicXML (admite tresillos, quintillos y septillos exactos)
   var ACC = { '2': 'double-sharp', '1': 'sharp', '0': 'natural', '-1': 'flat', '-2': 'flat-flat' };
-  var ARTIC = { staccato: 'staccato', staccatissimo: 'staccatissimo', accent: 'accent', tenuto: 'tenuto', marcato: 'strong-accent', strong_accent: 'strong-accent', mezzo_staccato: 'detached-legato', portato: 'detached-legato', detached_legato: 'detached-legato' };
-  var ORN = { trill: 'trill-mark', mordent: 'inverted-mordent', short_trill: 'inverted-mordent', inverted_mordent: 'mordent', long_mordent: 'mordent', turn: 'turn', inverted_turn: 'inverted-turn' };
+  var ARTIC = { staccato: 'staccato', staccatissimo: 'staccatissimo', accent: 'accent', tenuto: 'tenuto', marcato: 'strong-accent', strong_accent: 'strong-accent', mezzo_staccato: 'detached-legato', portato: 'detached-legato', detached_legato: 'detached-legato',
+    // nombres en italiano (BME2 en italiano)
+    accento: 'accent', accento_forte: 'strong-accent', marcato_forte: 'strong-accent', staccato_breve: 'staccatissimo', punta: 'staccatissimo', tenuto_staccato: 'detached-legato', portamento: 'detached-legato', staccato_tenuto: 'detached-legato', sostenuto: 'tenuto' };
+  var ORN = { trill: 'trill-mark', mordent: 'inverted-mordent', short_trill: 'inverted-mordent', inverted_mordent: 'mordent', long_mordent: 'mordent', turn: 'turn', inverted_turn: 'inverted-turn', trillo: 'trill-mark', mordente: 'inverted-mordent', mordente_inferiore: 'mordent', gruppetto: 'turn', gruppetto_rovesciato: 'inverted-turn' };
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
