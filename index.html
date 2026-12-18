@@ -9202,7 +9202,12 @@ var PIANO = (function () {
     $('measbox').hidden = !prefs.showMeasures || !(desc && desc.length);
   }
 
-  function warnText(w) { return (w.line ? 'Línea ' + w.line + (w.col > 1 ? ', celda ' + w.col : '') + ': ' : '') + w.msg; }
+  // el aviso dice primero el compás y la mano, y al final dónde está en la hoja (línea y celda)
+  function warnText(w) {
+    var m = String(w.msg).replace(/^Compás (\d+) \(([^)]+)\):/, 'Compás $1, $2:');
+    if (!w.line) return m;
+    return m + (/[.!?]$/.test(m) ? ' ' : '. ') + 'Línea ' + w.line + (w.col > 1 ? ', celda ' + w.col : '') + '.';
+  }
   function renderWarnings() {
     var ul = $('warns'); ul.innerHTML = '';
     $('warnbox').hidden = !D.warnings.length;
