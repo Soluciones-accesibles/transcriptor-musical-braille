@@ -901,6 +901,31 @@ var B2M = (function () {
       }
       return null;
     }
+    // ONCE (.bra): partes con nombre al comienzo del primer sistema («Primo ⠜⠌⠇…», «Secondo ⠣ ⠨⠜…», piano a cuatro manos).
+    // En los sistemas siguientes, la parte que empezó con una clave se reconoce porque su línea empieza con esa clave;
+    // la que empezó con signo de mano sigue siendo el piano (manos derecha e izquierda).
+    var esOpeners = null, esLabelWords = {}, esPianoName = '';
+    if (mode === 'es') {
+      var lblLines = [];
+      rawLines.forEach(function (r0) {
+        var m0 = r0.match(/^\s*\{([a-z]{3,12})\s+(\S.*)$/);
+        if (!m0) return;
+        var rest0 = m0[2];
+        var clefM = rest0.match(/^(\|[\/#+]l)/), handM = /^([23]+\s+)?[{%]\|/.test(rest0);
+        if (clefM || handM) lblLines.push({ word: m0[1], clef: clefM ? clefM[1] : null });
+      });
+      var distinct = {}; lblLines.forEach(function (x) { distinct[x.word] = x; });
+      if (Object.keys(distinct).length >= 2) {
+        esOpeners = {}; labels = []; 
+        Object.keys(distinct).forEach(function (w) {
+          esLabelWords[w] = true;
+          var x = distinct[w];
+          if (x.clef && !esOpeners[x.clef]) { var id = w.toUpperCase(); esOpeners[x.clef] = id; labels.push(id); labelNames[id] = w.charAt(0).toUpperCase() + w.slice(1); }
+          else if (!x.clef && !esPianoName) esPianoName = w.charAt(0).toUpperCase() + w.slice(1);
+        });
+        if (!labels.length) { labels = null; esOpeners = null; }
+      }
+    }
     var rhLines = {}, firstMetro = null;
     rawLines.forEach(function (raw, k) {
       var r = raw.replace(/\s+$/, '');
@@ -980,6 +1005,27 @@ var B2M = (function () {
       }
       if (mode === 'ascii') r = r.replace(/(\S)\s{3,}#[A-Ja-j]{1,4}$/, '$1');
       if (mode === 'es') {
+        // letra con el prefijo de letra (56-23) en la línea de encima de la música; «⠤⠤» = sin texto
+        if (/^\s*";/.test(r)) {
+          var lyt = r.replace(/^\s*";/, '').split(/\s+/).filter(function (t0) { return t0 && !/^-+$/.test(t0); }).join(' ');
+          lines.push(lyt ? { no: k + 1, raw: lyt, cells: cellsOf(lyt, mode), kind: 'text', textLike: true, lyric: true } : { no: k + 1, raw: r, cells: [], kind: 'skip' });
+          return;
+        }
+        // un punto 5 suelto después de una barra de repetición o final, al terminar la línea, no continúa el compás
+        r = r.replace(/(2[;k])@\s*$/, '$1');
+        // nombre de la parte al comienzo de la línea: se quita; la armadura propia de la parte, también
+        if (esOpeners) {
+          var lw = r.match(/^(\s*)\{([a-z]{3,12})(\s+)/);
+          if (lw && esLabelWords[lw[2]]) {
+            r = lw[1] + new Array(lw[2].length + 2).join(' ') + lw[3] + r.slice(lw[0].length);
+            r = r.replace(/^(\s*)([23]+)(\s+)(?=[{%]\|)/, function (m0, a0, b0, c0) { return a0 + b0 + c0; });
+          }
+          var op = r.match(/^\s*(\|[\/#+]l)/);
+          if (op && esOpeners[op[1]]) {
+            lines.push({ no: k + 1, raw: r, cells: cellsOf(r, mode), kind: 'music', label: esOpeners[op[1]] });
+            return;
+          }
+        }
         // ONCE files: footnotes after a line of colons, headings and tempo lines with words
         var tr2 = r.trim();
         var handStart = /^(#[a-j]+ +|0[a-j]+ +)?[{%]\|/.test(tr2);
@@ -1096,7 +1142,7 @@ var B2M = (function () {
       cur.lines.push(l);
     });
     if (opts.debugLines) opts.debugLines.push.apply(opts.debugLines, lines);
-    var popts = Object.assign({}, opts, { labels: labels, labelNames: labelNames, pageTitle: pageTexts[0] || '' });
+    var popts = Object.assign({}, opts, { labels: labels, labelNames: labelNames, pianoName: esOpeners ? esPianoName : '', pageTitle: pageTexts[0] || '' });
     var out = pieces.map(function (p) { p.mode = mode; return parsePiece(p, popts); }).filter(function (p) { return p.measureCount > 0; });
     if (firstMetro && out[0] && !out[0].tempo) out[0].tempo = firstMetro;
     // la digitación de la mano derecha va a la nota de arriba (la línea de música anterior, en la misma columna)
@@ -1742,7 +1788,7 @@ var B2M = (function () {
       var u = unk[k];
       warnings.push({ line: u.line, col: u.col, msg: 'Signo «' + u.ch + '» (puntos ' + dotsName(u.d) + ') no reconocido' + (u.n > 1 ? ': aparece ' + u.n + ' veces, la primera aquí' : '') + '; se ignoró.' });
     });
-    var piece = { lyricChunks: lyricChunks.filter(function (c) { return c.used; }).length ? lyricChunks : [], tempo: piecesTempo, labels: opts.labels, labelNames: opts.labelNames, guitar: !!opts.guitar, pickup: pickup, staves: staves, timeAt: timeAt, keyAt: keyAt, clefAt: clefAt, warnings: warnings, textLines: src.textLines };
+    var piece = { lyricChunks: lyricChunks.filter(function (c) { return c.used; }).length ? lyricChunks : [], tempo: piecesTempo, labels: opts.labels, labelNames: opts.labelNames, pianoName: opts.pianoName || '', guitar: !!opts.guitar, pickup: pickup, staves: staves, timeAt: timeAt, keyAt: keyAt, clefAt: clefAt, warnings: warnings, textLines: src.textLines };
     var bl = (src.blocks || []).filter(function (b) { return b.join('').trim(); });
     // instrument names and the composer line (with dates) are not titles
     var INSTR = /^(piano|pianoforte|guitarra|guitar|guitare|canto|voz|voice|viol[ií]n|violin|flauta|flute|[oó]rgano|organ|clave|harpsichord|coro|choir)$/i;
@@ -1906,7 +1952,7 @@ var B2M = (function () {
     nums.filter(function (n) { return n >= 10; }).forEach(function (n) { names.push(labelName(p, n)); });
     var piano = nums.filter(function (n) { return n === 1 || n === 2; }).length;
     if (!names.length) return piano > 1 ? 'dos pentagramas (mano derecha e izquierda)' : 'un pentagrama';
-    if (piano) names.push('piano');
+    if (piano) names.push(p.pianoName ? p.pianoName.toLowerCase() + ' (piano)' : 'piano');
     if (names.length === 1) return 'una parte (' + names[0] + ')';
     return names.length + ' partes: ' + names.slice(0, -1).join(', ') + ' y ' + names[names.length - 1];
   }
@@ -1960,7 +2006,7 @@ var B2M = (function () {
               if (hc2.strict) v.forEach(function (e) { if (e.graceMaybe) e.grace = 'short'; });
             }
           }
-          resolveVoice(v, target, { beat: beat, warnings: s.warnings, line: fe ? fe.line : m.line, col: fe ? fe.col : 1, n: s.pickup ? i : i + 1, edge: i === 0 || i === count - 1, label: staffLabel(n, staffNums.length, s) + (multiV ? ', voz ' + (vi + 1) : '') });
+          resolveVoice(v, target, { beat: beat, warnings: s.warnings, line: fe ? fe.line : m.line, col: fe ? fe.col : 1, n: s.pickup ? i : i + 1, edge: i === 0 || i === count - 1 || ((s.pickup || m.ending || (st.measures[i - 1] && st.measures[i - 1].ending)) && (m.barRight === 'repeat' || m.barRight === 'final')), label: staffLabel(n, staffNums.length, s) + (multiV ? ', voz ' + (vi + 1) : '') });
         });
       }
     });
@@ -2282,7 +2328,8 @@ var B2M = (function () {
         // notes that take a syllable
         var takers = [];
         g.notes.forEach(function (x, k) {
-          var prev = k > 0 ? g.notes[k - 1].ev : null;
+          // la nota anterior puede estar en el sistema anterior (una ligadura al final de la línea)
+          var li = list.indexOf(x), prev = li > 0 ? list[li - 1].ev : null;
           if (prev && (prev.tie || prev.slur)) { x.melisma = true; return; }
           takers.push(x);
         });
@@ -2342,7 +2389,7 @@ var B2M = (function () {
       if (nums.indexOf(0) >= 0) parts.push({ nums: [0], multi: false, name: 'Canto' });
       nums.filter(function (n) { return n >= 10; }).forEach(function (n) { var nm = labelName(s, n); parts.push({ nums: [n], multi: false, name: nm.charAt(0).toUpperCase() + nm.slice(1) }); });
       var pn = nums.filter(function (n) { return n === 1 || n === 2; });
-      if (pn.length) parts.push({ nums: pn, multi: pn.length > 1, name: 'Piano' });
+      if (pn.length) parts.push({ nums: pn, multi: pn.length > 1, name: s.pianoName || 'Piano' });
       parts.forEach(function (p, k) { p.id = 'P' + (k + 1); });
     } else if (nums.indexOf(0) >= 0 && nums.length > 1) {
       var rest = nums.filter(function (n) { return n !== 0; });
