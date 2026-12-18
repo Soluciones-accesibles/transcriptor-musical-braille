@@ -540,7 +540,7 @@ table.keys td, table.keys th { padding: 6px 10px; border-bottom: 1px solid var(-
       <li>Acordes en intervalos: hacia abajo en la mano derecha y la clave de sol, hacia arriba en la mano izquierda y la clave de fa, con signo de octava cuando el intervalo pasa de la octava.</li>
       <li>Varias voces en un pentagrama con el signo de acorde de compás completo (puntos 126, 345).</li>
       <li>Ligaduras de unión y de expresión, tresillos y otros grupos irregulares, digitación (en guitarra, la de la mano derecha, p i m a, en la línea de abajo, cada letra justo debajo de su nota o intervalo, con los dos códigos), picado, acento, tenuto, calderón, trino, mordentes, grupeto, arpegio, notas de adorno, matices y reguladores.</li>
-      <li>Con BANA, la música de un solo pentagrama va en segmentos (BANA 24.1.1): el número de compás al comienzo del segmento y las demás líneas desde la celda 3; un segmento nuevo cada tres líneas, después de una línea con digitación de mano derecha y en las barras de repetición o dobles. Agrupación de semicorcheas y fusas: cuando llenan un tiempo, la primera nota va en su valor y las demás en forma de corchea (no se agrupa si después viene una corchea). Barras de repetición y doble barra final. Un compás que no cabe en la línea se parte con el guion musical (punto 5).</li>
+      <li>Con BANA, la música de un solo pentagrama va en segmentos (BANA 24.1.1): el número de compás al comienzo del segmento y las demás líneas desde la celda 3; un segmento nuevo cada tres líneas, después de una línea con digitación de mano derecha y en las barras de repetición o dobles. Agrupación de semicorcheas y fusas: cuando llenan un tiempo, la primera nota va en su valor y las demás en forma de corchea (no se agrupa si después viene una corchea). Barras de repetición y doble barra final. Un compás que no cabe en la línea se parte con el guion musical (punto 5). En compás sobre compás (piano, BANA 29.3) el número del margen va sin signo de número, alineado con espacios delante de los más cortos; al leer, se acepta también seguido del punto 3 (compás que continúa).</li>
       <li>Letra en braille integral (sin contracciones), antes de la música de cada grupo de compases.</li>
       <li>Encabezado centrado con el título, el subtítulo, el compositor, el autor de la letra, el arreglo y los derechos o la fuente. Si el archivo no los trae, se completan en Edición › Datos de la partitura y van también a los archivos que se guarden.</li>
       <li>Batería: partitura por instrumentos compás sobre compás, como la de BrailleScore, con la leyenda de instrumentos, puntos guía y abreviaturas; grupos de semicorcheas que llenan un tiempo, repetición de compás, barras de repetición en todas las líneas (cada repetición empieza un sistema nuevo) y doble barra final. Todavía no escribe los números de página.</li>
@@ -846,10 +846,26 @@ var B2M = (function () {
     var mode = opts.table && opts.table !== 'auto' ? opts.table : detectMode(text, opts.fileName);
     var rawLines = text.replace(/\u001a/g, '').replace(/\f/g, '\n').split(/\r?\n/);
     var marginNums = false, guitar = false;
+    // BANA 29.3 (teclado, compás sobre compás): el número del margen va sin signo de número, en cifras altas, seguido de
+    // un espacio, o del punto 3 si la paralela continúa un compás dividido; los más cortos llevan espacios delante para
+    // alinearse. Se reescribe como «#número » (la forma con signo de número que ya se lee); solo si sigue un signo de mano
+    var bareNums = 0;
+    rawLines = rawLines.map(function (r) {
+      var cs = cellsOf(r, mode === 'unicode' ? 'unicode' : mode), i = 0;
+      while (i < cs.length && i < 3 && cs[i].d === 0) i++;
+      var j = i; while (j < cs.length && j - i < 3 && UPPER_DIGIT.hasOwnProperty(cs[j].d)) j++;
+      if (j === i || !cs[j] || (cs[j].d !== 0 && cs[j].d !== DOT)) return r;
+      var h = j + 1; while (h < cs.length && cs[h].d === 0) h++;
+      if (!cs[h] || (cs[h].d !== 40 && cs[h].d !== 56) || !cs[h + 1] || cs[h + 1].d !== HAND) return r;
+      bareNums++;
+      var ns = mode === 'unicode' ? '⠼' : '#', sp = mode === 'unicode' ? '⠀' : ' ';
+      return (i > 0 ? r.slice(0, i - 1) : '') + ns + r.slice(i, j) + sp + r.slice(j + 1);
+    });
+    if (bareNums >= 2) marginNums = true;
     if (mode === 'ascii') {
       var musicLike = 0, marginLike = 0, strings = (text.match(/%[ABL1K2]/gi) || []).length;
       rawLines.forEach(function (r) { if (/^ {0,2}[A-Ja-j]{1,3} {1,2}\S/.test(r)) marginLike++; if (/^\S/.test(r) && !/,[A-Za-z]/.test(r)) musicLike++; });
-      marginNums = marginLike >= 12 && marginLike >= musicLike * 0.4;
+      marginNums = marginNums || (marginLike >= 12 && marginLike >= musicLike * 0.4);
       var pimaLine = rawLines.some(function (r, k) { return k > 0 && /^\s*[pimacx]+(?:\s+[pimacx]+)+\s*$/i.test(r); });
       guitar = (strings >= 2 || pimaLine || /GUITAR|CEJ(?:A|ILLA)|>\/''|>#''|>-''/i.test(text)) && !/[{_]\|/.test(text);
     } else if (mode === 'es') {
@@ -3447,6 +3463,7 @@ var M2B = (function () {
       if (mi === 0 && m.implicit) nm = 0;
       numbers.push(nm);
     });
+    var numWidth = numbers.reduce(function (w, x) { return Math.max(w, String(x).length); }, 1);
 
     // staff contexts keep the last written note for octave marks
     var mi = 0, n = part.measures.length;
@@ -3484,6 +3501,12 @@ var M2B = (function () {
       // número de compás al comienzo del sistema: BANA, signo de número y cifras; Manual Internacional, ninguno
       // (en los .bra de la ONCE las paralelas empiezan directamente con el signo de mano)
       var numCells = opts.norm === 'once' || opts.numbers === false ? [] : numberCells(numbers[mi]).concat([SPACE]);
+      // BANA 29.3: en compás sobre compás (teclado) el número va sin signo de número, y los más cortos llevan espacios
+      // delante para que la música quede alineada en toda la página
+      if (numCells.length && staffNos.length > 1 && !hasLyrics) {
+        var dg = numberCells(numbers[mi]).slice(1);
+        numCells = spaces(numWidth - dg.length).concat(dg, [SPACE]);
+      }
       if (singleLine && (m.barLeft === 'repeat' || mi === 0)) segLines = 0;
       if (singleLine && segLines > 0) numCells = spaces(2);
       var lineStart = {}, chosen = 0, perStaff = {};
@@ -7436,7 +7459,7 @@ var BMML = (function () {
 
   function isBmml(text) {
     var head = String(text).slice(0, 3000);
-    return /<!DOCTYPE\s+score\b/.test(head) || (/<score\b/.test(head) && /<score_(header|data)\b/.test(head));
+    return /<!DOCTYPE\s+score(?![-\w])/.test(head) || (/<score(?![-\w])/.test(head) && /<score_(header|data)\b/.test(head));
   }
 
   // ---------------------------------------------------------------- braille → tinta (solo letras, por si no hay otro decodificador)
@@ -10187,14 +10210,15 @@ var PIANO = (function () {
   function looksBanaNumbered(u) {
     var n = stripMarginNumbers(u).n;
     if (n < 2) return false;
-    var systems = u.split('\n').filter(function (l) { return /^[⠀ ]*(⠼[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]+[⠀ ]+)?⠨⠜/.test(l); }).length;
+    var systems = u.split('\n').filter(function (l) { return /^[⠀ ]*(⠼?[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]+[⠀ ⠄][⠀ ]*)?⠨⠜/.test(l); }).length;
     return !systems || n >= systems * 0.6;
   }
   function stripMarginNumbers(u) {
     var lines = u.split('\n'), out = [], n = 0, pad = 0;
-    var NUM = /^⠼[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]+(?=⠀|\s|$)/;
+    var NUM = /^⠼[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]+(?=⠀|\s|$)/, BARE = /^[⠀ ]{0,2}[⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚]{1,3}(?=[⠀ ⠄][⠀ ]*[⠨⠸]⠜)/;
     for (var i = 0; i < lines.length; i++) {
-      var l = lines[i], m = l.match(NUM);
+      var l = lines[i], m = l.match(NUM) || l.match(BARE);
+      if (m && l.charAt(m[0].length) === '⠄') l = l.slice(0, m[0].length) + '⠀' + l.slice(m[0].length + 1); // punto 3: compás que continúa
       if (m) {
         var rest = l.slice(m[0].length);
         if (!rest.trim().replace(/⠀/g, '')) { n++; pad = 0; continue; } // solo el número (sistemas con letra)
