@@ -1159,8 +1159,8 @@ var B2M = (function () {
 
     function openMeasure(st, line) {
       if (!st.cur) {
-        st.cur = { voices: [[]], v: 0, seg: [0], index: st.next, line: line, barRight: null, barLeft: st.pendingLeft };
-        st.pendingLeft = null;
+        st.cur = { voices: [[]], v: 0, seg: [0], index: st.next, line: line, barRight: null, barLeft: st.pendingLeft, ending: st.pendingEnding || null };
+        st.pendingLeft = null; st.pendingEnding = null;
         st.measures[st.next] = st.cur;
         st.next++;
       }
@@ -1217,7 +1217,7 @@ var B2M = (function () {
     }
     function closeMeasure(st) {
       expandRepeats(st.cur);
-      if (st.cur && measureEmpty(st.cur) && !st.cur.barRight && !st.cur.barLeft) { st.measures[st.cur.index] = undefined; st.next = st.cur.index; }
+      if (st.cur && measureEmpty(st.cur) && !st.cur.barRight && !st.cur.barLeft) { if (st.cur.ending) st.pendingEnding = st.cur.ending; st.measures[st.cur.index] = undefined; st.next = st.cur.index; }
       st.cur = null; st.cross = null;
     }
     function sigIndex(st) { return st.cur ? st.cur.index : st.next; }
@@ -1481,6 +1481,15 @@ var B2M = (function () {
           }
         }
         if (d === NUM && LOWER_DIGIT.hasOwnProperty(d1)) {
+          // casilla de 1.ª, 2.ª… vez: cifra baja pegada a la música del compás (con o sin punto 3)
+          var ke = i + 1, eN = '';
+          while (ke < end && LOWER_DIGIT.hasOwnProperty(cells[ke].d)) { eN += LOWER_DIGIT[cells[ke].d]; ke++; }
+          if (ke < end && cells[ke].d !== 0 && cells[ke].d !== 36 && eN.length <= 2) {
+            if (cells[ke].d === DOT) ke++;
+            if (cur.cur && measureEmpty(cur.cur)) cur.cur.ending = eN.split('').join(',');
+            else { if (cur.cur) closeMeasure(cur); cur.pendingEnding = eN.split('').join(','); }
+            i = ke; continue;
+          }
           var kk = i + 1, aN = '', bN = '';
           while (kk < end && LOWER_DIGIT.hasOwnProperty(cells[kk].d)) { aN += LOWER_DIGIT[cells[kk].d]; kk++; }
           if (kk < end && cells[kk].d === 36) { kk++; while (kk < end && LOWER_DIGIT.hasOwnProperty(cells[kk].d)) { bN += LOWER_DIGIT[cells[kk].d]; kk++; } }
@@ -2373,7 +2382,18 @@ var B2M = (function () {
       }
       if (attrs.length) X.push('      <attributes>' + attrs.join('') + '</attributes>');
       prevKey = key;
-      var barLeft = null, barRight = null, measureLen = 0;
+      var barLeft = null, barRight = null, measureLen = 0, endStart = null, endStop = null;
+      // casillas: empiezan en el compás que la lleva y siguen hasta una barra de repetición o final, o la casilla siguiente
+      function endOf(j) { var r = null; allNums.forEach(function (n) { var mm = s.staves[n].measures[j]; if (mm && mm.ending) r = mm.ending; }); return r; }
+      function barOf(j) { var r = null; allNums.forEach(function (n) { var mm = s.staves[n].measures[j]; if (mm && mm.barRight) r = mm.barRight; }); return r; }
+      endStart = endOf(i);
+      for (var bk = i; bk >= 0; bk--) {
+        var eo = endOf(bk); if (!eo) { if (barOf(bk) && bk < i) break; continue; }
+        var ej2 = bk;
+        while (ej2 < s.measureCount - 1 && !barOf(ej2) && !endOf(ej2 + 1)) ej2++;
+        if (ej2 === i) endStop = { n: eo, type: barOf(ej2) === 'repeat' ? 'stop' : 'discontinue' };
+        break;
+      }
       allNums.forEach(function (n) {
         var m = s.staves[n].measures[i];
         if (!m) return;
@@ -2383,6 +2403,7 @@ var B2M = (function () {
       if (target && measureLen < target && i !== 0 && i !== s.measureCount - 1) measureLen = target;
       if (!measureLen) measureLen = target || 768;
       if (barLeft === 'repeat') X.push('      <barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>');
+      if (endStart) X.push('      <barline location="left"><ending number="' + endStart + '" type="start"/></barline>');
       var dEntry = { n: mnum, parts: [] };
       var prevUsed = null, acc = {};
       nums.forEach(function (n) {
@@ -2502,8 +2523,10 @@ var B2M = (function () {
           dEntry.parts.push({ label: vlabel, text: words.join('; ') });
         });
       });
-      if (barRight === 'final') X.push('      <barline location="right"><bar-style>light-heavy</bar-style></barline>');
-      if (barRight === 'repeat') X.push('      <barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>');
+      var endX = endStop ? '<ending number="' + endStop.n + '" type="' + endStop.type + '"/>' : '';
+      if (barRight === 'final') X.push('      <barline location="right"><bar-style>light-heavy</bar-style>' + endX + '</barline>');
+      else if (barRight === 'repeat') X.push('      <barline location="right"><bar-style>light-heavy</bar-style>' + endX + '<repeat direction="backward"/></barline>');
+      else if (endX) X.push('      <barline location="right">' + endX + '</barline>');
       X.push('    </measure>');
       if (pIdx === 0) desc.push(dEntry); else if (desc[i]) desc[i].parts = desc[i].parts.concat(dEntry.parts);
       absTick += measureLen;
@@ -3305,6 +3328,7 @@ var M2B = (function () {
         staffNos.forEach(function (sn) {
           var cx = clone(ctxs[sn]);
           cx.beat = beatOf(j);
+          if (mj.endings && mj.endings.length) cx.prev = null; // tras la casilla, la primera nota lleva signo de octava
           var vs = measureVoices(mj, sn, homeStaff, target);
           cx.clefMarks = (opts.facsimile || opts.clefs === 'start') && !part.percussion ? (mj.clefChanges || []).filter(function (ch) { return ch.staff === sn && (j > mi || ch.at); })
             .map(function (ch) { return { at: ch.at || 0, cells: clefCells({ sign: ch.sign, line: +ch.line || 0, oct: +ch.oct || 0 }, sn) }; }) : null;
@@ -3312,11 +3336,20 @@ var M2B = (function () {
           delete cx.clefMarks;
           var cells = [];
           if (mj.barLeft === 'repeat') cells.push(D('126'), D('2356'));
+          // casilla de 1.ª, 2.ª… vez: signo de número y cifra baja; punto 3 si lo que sigue podría leerse como cifra
+          var endLead = 0;
+          if (mj.endings && mj.endings.length) {
+            var ec = [NUMSIGN];
+            mj.endings.join(',').split(/[,\s]+/).forEach(function (en) { String(parseInt(en, 10) || 1).split('').forEach(function (dg) { ec.push(LOWER[+dg]); }); });
+            var firstC = atoms.length && atoms[0].cells.length ? atoms[0].cells[0] : 0;
+            if (firstC & 7) ec.push(DOT);
+            cells = cells.concat(ec); endLead = ec.length;
+          }
           atoms.forEach(function (a) { cells = cells.concat(a.cells); });
           if (mj.barRight === 'repeat') cells.push(D('126'), D('23'));
           else if (mj.barRight === 'final' || (j === n - 1 && mj.barRight !== 'double')) cells.push(D('126'), D('13'));
           else if (mj.barRight === 'double') cells.push(D('126'), D('13'), D('3'));
-          trial[sn] = { cells: cells, atoms: atoms, lead: mj.barLeft === 'repeat' ? 2 : 0 };
+          trial[sn] = { cells: cells, atoms: atoms, lead: (mj.barLeft === 'repeat' ? 2 : 0) + endLead };
           trialCtx[sn] = cx;
           var add = (j > mi ? 1 : 0) + cells.length;
           if (lens[sn] + add > W && j > mi) ok = false;
@@ -7277,7 +7310,7 @@ var BMML = (function () {
     // ---------- partes: nombre, primera clave, cuáles van juntas (piano a dos manos)
     var pdata = header ? kids(kid(header, 'part_list'), 'part_data') : [];
     var src = {}; // id de parte BMML → { name, clef }
-    pdata.forEach(function (p) { src[p.attrs.id] = { id: p.attrs.id, nameBr: textOf(kid(p, 'name')).trim(), chordDir: p.attrs.chord_dir || 'down', firstClef: null, hasHand: false, order: Object.keys(src).length }; });
+    pdata.forEach(function (p) { var nmEl = kid(p, 'name'); src[p.attrs.id] = { id: p.attrs.id, nameBr: textOf(nmEl).trim(), nameVal: nmEl && nmEl.attrs.value ? nmEl.attrs.value : '', chordDir: p.attrs.chord_dir || 'down', firstClef: null, hasHand: false, order: Object.keys(src).length }; });
     (function scan(el) {
       if (!el.kids) return;
       if (el.name === 'part') {
@@ -7297,7 +7330,7 @@ var BMML = (function () {
         var L = { name: 'Piano', staves: 2, measures: [] }; logical.push(L);
         map[a.id] = { L: L, staff: 1 }; map[b.id] = { L: L, staff: 2 }; si++; continue;
       }
-      var nm = a.nameBr === RH || a.nameBr === LH ? 'Piano' : decode(a.nameBr) || ('Parte ' + (logical.length + 1));
+      var nm = a.nameBr === RH || a.nameBr === LH ? 'Piano' : a.nameBr === '\u2810\u281c' ? (a.nameVal ? a.nameVal.charAt(0).toUpperCase() + a.nameVal.slice(1) : 'Voz') : (a.nameVal || decode(a.nameBr) || ('Parte ' + (logical.length + 1)));
       var L1 = { name: nm, staves: a.hasHand ? 2 : 1, measures: [] }; logical.push(L1);
       map[a.id] = { L: L1, staff: a.nameBr === LH ? 1 : 1 };
     }
@@ -7387,7 +7420,9 @@ var BMML = (function () {
           if ((iel && kid(iel, 'tie')) || kids(kid(idd, 'ties'), 'tie_ref').some(function (t) { return t.attrs.type === 'start'; })) q.tieStart = true;
           ev.pitches.push(q);
         });
-        if ((el && kid(el, 'tie')) || kids(kid(nd, 'ties'), 'tie_ref').some(function (t) { return t.attrs.type === 'start'; })) pt.tieStart = true;
+        var tieEl = el && kid(el, 'tie');
+        if (tieEl || kids(kid(nd, 'ties'), 'tie_ref').some(function (t) { return t.attrs.type === 'start'; })) pt.tieStart = true;
+        if (tieEl && tieEl.attrs.value === 'chord') ev.pitches.forEach(function (q) { q.tieStart = true; });
         // ligaduras de prolongación: cierran la nota anterior de la misma altura en el pentagrama
         tieOpen[st] = tieOpen[st] || {};
         ev.pitches.forEach(function (q) { if (tieOpen[st][q.key]) { q.tieStop = true; delete tieOpen[st][q.key]; } });
@@ -7419,6 +7454,8 @@ var BMML = (function () {
         });
         kids(el, 'ornament').forEach(function (o) { var ot = kid(o, 'ornament_type'), v = ot && ot.attrs.value; if (ORN[v]) ev.orn.push(ORN[v]); else if (v) warn('orn:' + v, 'Ornamento «' + v + '» no reconocido; se omitió.'); });
         var fg = kid(el, 'fingering'); if (fg && fg.attrs.value && ev.pitches[0]) ev.pitches[0].fingering = fg.attrs.value;
+        // «merged_text» con una cifra del 1 al 5: una digitación que BME2 no clasificó
+        var mt = kid(el, 'merged_text'); if (!fg && mt && /^[1-5]$/.test(mt.attrs.value || '') && ev.pitches[0]) ev.pitches[0].fingering = mt.attrs.value;
         if (kid(el, 'fermata')) ev.fermata = true;
       }
       return ev;
@@ -7473,6 +7510,11 @@ var BMML = (function () {
         u = u.replace(/\u2808\u2809/g, '');
         if (/^\u2822?$/.test(u)) return; // 26 antes de la ligadura: parte del mismo signo
       }
+      var LOWD = '\u2834\u2802\u2806\u2812\u2832\u2822\u2816\u2836\u2826\u2814';
+      var em = /^\u283c([\u2802\u2806\u2812\u2832\u2822\u2816\u2836\u2826\u2814\u2834]+)\u2804?$/.exec(u);
+      if (em) { curStaff(ctx).M.ending = em[1].split('').map(function (ch) { return LOWD.indexOf(ch); }).join(','); return; }
+      if (u === '\u283c') { ctx.endingPrefix = true; return; }
+      if (u === '\u2810') return; // guion musical al final de la línea
       if (u.replace(/\u2800/g, '')) uncls.push(u);
     }
     function setAttr(ctx, k, v) { // armadura o compás dentro de una parte
@@ -7518,7 +7560,14 @@ var BMML = (function () {
           }
           case 'key_signature': fifths = readKey(el); setAttr(ctx, 'key', fifths); return;
           case 'time_signature': var tt = readTime(el); timeNum = tt.beats; timeDen = tt.type; setAttr(ctx, 'time', tt); return;
-          case 'note': { var ev = readNote(el, ctx, false); if (ev) push(ctx, ev); return; }
+          case 'note': {
+            if (ctx.endingPrefix) { // «⠼» suelto + «⠆» leído como tresillo: era la casilla 2
+              var tpl = kid(el, 'tuplet'), d0 = tpl && '\u2834\u2802\u2806\u2812\u2832\u2822\u2816\u2836\u2826\u2814'.indexOf(textOf(tpl).trim());
+              if (d0 > 0) curStaff(ctx).M.ending = String(d0);
+            }
+            ctx.endingPrefix = false;
+            var ev = readNote(el, ctx, false); if (ev) push(ctx, ev); return;
+          }
           case 'rest': {
             var er = readNote(el, ctx, true); if (!er) return;
             if (er.multi) {
@@ -7621,6 +7670,29 @@ var BMML = (function () {
     }
     meta.headerLines = lines;
 
+    // ---------- letra: una sílaba nunca va en la nota en que termina una ligadura de prolongación.
+    // Si BME2 la puso ahí (porque no reconoció la ligadura), las sílabas se corren una nota hacia atrás,
+    // hasta la nota anterior que quedó sin sílaba.
+    var lyrFixed = 0;
+    logical.forEach(function (L) {
+      for (var s4 = 1; s4 <= L.staves; s4++) {
+        var seq = [];
+        L.measures.forEach(function (M) { var S4 = M.staves[s4]; if (S4 && S4.voices[0]) S4.voices[0].forEach(function (e) { if (e.kind === 'note' && !e.grace) seq.push(e); }); });
+        for (var qi = 0; qi < seq.length; qi++) {
+          var e = seq[qi];
+          if (!e.lyrics.length || !e.pitches[0].tieStop) continue;
+          var gi2 = -1;
+          for (var qb = qi - 1; qb >= 0 && qb >= qi - 8; qb--) {
+            if (!seq[qb].lyrics.length && !seq[qb].pitches[0].tieStop) { gi2 = qb; break; }
+          }
+          if (gi2 < 0) continue;
+          for (var qm = gi2; qm < qi; qm++) seq[qm].lyrics = seq[qm + 1].lyrics;
+          e.lyrics = []; lyrFixed++;
+        }
+      }
+    });
+    if (lyrFixed) warn('lyrfix', 'Letra: había sílabas en notas ligadas (BME2 no reconoció la ligadura); se pasaron a la nota anterior que estaba sin sílaba.');
+
     // ---------- escritura del MusicXML
     var nMeasures = 0; logical.forEach(function (L) { nMeasures = Math.max(nMeasures, L.measures.length); });
     stats.measures = nMeasures;
@@ -7650,6 +7722,20 @@ var BMML = (function () {
     logical.forEach(function (L, pk) {
       out.push('  <part id="P' + (pk + 1) + '">');
       var keyNow = null, timeNow = null;
+      // casillas de 1.ª y 2.ª vez: cada una dura hasta la barra de repetición, una doble barra o la casilla siguiente
+      var endAt = {}; // índice del compás en que termina → { n, type }
+      for (var ei = 0; ei < nMeasures; ei++) {
+        var EM = L.measures[ei]; if (!EM || !EM.ending) continue;
+        var ej = ei;
+        while (ej < nMeasures - 1) {
+          var R0 = L.measures[ej] && L.measures[ej].right;
+          if (R0 && !/^(space|newline)$/.test(R0)) break;
+          var NX = L.measures[ej + 1]; if (!NX || NX.ending) break;
+          ej++;
+        }
+        var R1 = L.measures[ej] && L.measures[ej].right;
+        endAt[ej] = { n: EM.ending, type: R1 && /^dots/.test(R1) ? 'stop' : 'discontinue' };
+      }
       var wedgeOpen = {};
       for (var mi = 0; mi < nMeasures; mi++) {
         var M = L.measures[mi] || { staves: {} };
@@ -7739,10 +7825,10 @@ var BMML = (function () {
         // barra final del compás
         var right = null;
         for (var s3 = 1; s3 <= L.staves; s3++) if (L.measures[mi] && L.measures[mi].right) right = L.measures[mi].right;
-        var endStop = M.ending && (right && /dots/.test(right) ? 'stop' : 'discontinue');
+        var endStop = endAt[mi] ? endAt[mi].type : null;
         if (right || endStop) {
           var style = /heavy_light/.test(right || '') ? 'heavy-light' : /light_heavy/.test(right || '') ? 'light-heavy' : /light_light|double/.test(right || '') ? 'light-light' : 'regular';
-          out.push('      <barline location="right"><bar-style>' + style + '</bar-style>' + (endStop ? '<ending number="' + M.ending + '" type="' + endStop + '"/>' : '') + (/dots_light_heavy|dots_light_light|_dots$/.test(right || '') && /^dots/.test(right || '') ? '<repeat direction="backward"/>' : '') + '</barline>');
+          out.push('      <barline location="right"><bar-style>' + style + '</bar-style>' + (endStop ? '<ending number="' + endAt[mi].n + '" type="' + endStop + '"/>' : '') + (/dots_light_heavy|dots_light_light|_dots$/.test(right || '') && /^dots/.test(right || '') ? '<repeat direction="backward"/>' : '') + '</barline>');
         }
         out.push('    </measure>');
       }
