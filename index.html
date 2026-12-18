@@ -204,6 +204,7 @@ table.keys td, table.keys th { padding: 6px 10px; border-bottom: 1px solid var(-
             <ul class="menu sub" role="menu" id="subExport" aria-label="Exportar" hidden>
               <li role="none"><button role="menuitem" tabindex="-1" data-cmd="expXml" data-need="score"><span class="chk"></span>MusicXML (.musicxml)</button></li>
               <li role="none"><button role="menuitem" tabindex="-1" data-cmd="expMscz" data-need="score"><span class="chk"></span>MuseScore (.mscz)</button></li>
+              <li role="none"><button role="menuitem" tabindex="-1" data-cmd="expPdf" data-need="score"><span class="chk"></span>PDF (partitura en tinta)</button></li>
               <li role="none"><button role="menuitem" tabindex="-1" data-cmd="expLy" data-need="score"><span class="chk"></span>LilyPond (.ly)</button></li>
               <li role="none"><button role="menuitem" tabindex="-1" data-cmd="expMid" data-need="score"><span class="chk"></span>MIDI (.mid)</button></li>
               <li role="none"><button role="menuitem" tabindex="-1" data-cmd="expMp3" data-need="score"><span class="chk"></span>Audio (MP3)</button></li>
@@ -470,7 +471,7 @@ table.keys td, table.keys th { padding: 6px 10px; border-bottom: 1px solid var(-
         <li><b>Vista de edición y vista de lectura:</b> las partituras se abren en la vista de lectura (se puede cambiar en Ver › Abrir las partituras en la vista de lectura); una hoja vacía, en la vista de edición, donde se escribe y se corrige el braille. F4 (o Ver › Vista de lectura) pasa a la vista de lectura: la hoja cambia de color y no se puede editar nada; al moverte con las flechas suena la nota o el acorde bajo el cursor y NVDA dice cuál es (por ejemplo, «do negra en cuarta octava»; la octava solo se dice cuando el braille escribe el signo de octava, y los silencios se dicen pero no suenan). Sobre los demás signos no suena nada y NVDA dice su nombre: «signo de cuarta octava», «sostenido», «mano derecha», «intervalo de tercera», «puntillo», «clave de sol»… Con cualquier opción, la línea braille muestra la hoja como en la vista de edición, con el cursor y los botones de enrutamiento (que también hacen sonar la nota). En Ver › Vista de lectura: qué se dice se elige qué se oye: los puntos y el nombre (NVDA dice los dos; es lo normal), solo los puntos (como en la vista de edición), o solo el nombre (lo dice la voz de la aplicación; los puntos los dice NVDA al mover el cursor, así que para no oírlos se silencia NVDA con NVDA + S, y la línea braille sigue funcionando). Con Control + flechas, el compás entero con todas sus partes, al tempo elegido y con el instrumento de cada parte. F4 vuelve a la vista de edición, con el cursor donde quedó la lectura.</li>
         <li><b>Corregir:</b> Control + I lleva el cursor al comienzo del compás que indiques. Con F8 vas al siguiente aviso (los avisos están solo en la vista de edición). En la vista de edición se corrige directamente: borra el signo equivocado y escribe el correcto con F D S y J K L pulsadas a la vez (la escritura de seis teclas está siempre activa ahí) o con el teclado de la línea braille; Intro pasa de línea. Control + Intro vuelve a convertir; Escape cancela: la hoja vuelve a como estaba en la última conversión. Al convertir se actualizan la lectura por compases, la reproducción y lo que exportes. Si la partitura vino en tinta, desde ese momento manda el braille corregido.</li>
         <li><b>Escuchar:</b> Control + Mayúsculas + R reproduce, pausa o continúa; Escape detiene. En el menú Reproducir se elige desde qué compás y el tempo. Se tocan las repeticiones (barras de repetición y casillas de 1.ª y 2.ª vez); D.C., D.S. y coda todavía no. Si la partitura tiene metrónomo al comienzo, se toca a ese tempo; el que se elija en el menú o con Control + Mayúsculas + flechas vale para esa partitura.</li>
-        <li><b>Guardar:</b> el código musical y el formato del archivo son cosas distintas: el código (Formato) decide qué signos y qué disposición lleva la música; el formato del archivo, .bra (tabla española) o .brf (tabla norteamericana), solo decide con qué caracteres se guardan las mismas celdas. Si hay cambios sin guardar, al cerrar la partitura, abrir otra o recuperar la última, la aplicación pregunta si se guardan (Guardar, No guardar o Cancelar); al cerrar la ventana o la pestaña (por ejemplo con Alt + F4), el navegador avisa que hay cambios sin guardar. Control + S guarda en el formato del archivo abierto (o, si la partitura viene de la tinta, en .bra con el Manual Internacional y en .brf con BANA); Control + Mayúsculas + S (Archivo › Guardar braille como) guarda en el otro formato, .brf o .bra, con cualquiera de los dos códigos. Para pasar una partitura ya escrita en braille a otro código (por ejemplo, un .bra con el Manual Internacional a BANA 2015 en .brf): elija el otro código en Formato, acepte «Volver a escribir la música» y luego use Guardar braille como .brf (Control + Mayúsculas + S). Al abrir un archivo braille, el código se reconoce solo (los números de compás al comienzo de las líneas son de BANA) y se dice al abrirlo. En Archivo › Exportar están MusicXML, MuseScore, LilyPond, MIDI y el audio en MP3.</li>
+        <li><b>Guardar:</b> el código musical y el formato del archivo son cosas distintas: el código (Formato) decide qué signos y qué disposición lleva la música; el formato del archivo, .bra (tabla española) o .brf (tabla norteamericana), solo decide con qué caracteres se guardan las mismas celdas. Si hay cambios sin guardar, al cerrar la partitura, abrir otra o recuperar la última, la aplicación pregunta si se guardan (Guardar, No guardar o Cancelar); al cerrar la ventana o la pestaña (por ejemplo con Alt + F4), el navegador avisa que hay cambios sin guardar. Control + S guarda en el formato del archivo abierto (o, si la partitura viene de la tinta, en .bra con el Manual Internacional y en .brf con BANA); Control + Mayúsculas + S (Archivo › Guardar braille como) guarda en el otro formato, .brf o .bra, con cualquiera de los dos códigos. Para pasar una partitura ya escrita en braille a otro código (por ejemplo, un .bra con el Manual Internacional a BANA 2015 en .brf): elija el otro código en Formato, acepte «Volver a escribir la música» y luego use Guardar braille como .brf (Control + Mayúsculas + S). Al abrir un archivo braille, el código se reconoce solo (los números de compás al comienzo de las líneas son de BANA) y se dice al abrirlo. En Archivo › Exportar están MusicXML, MuseScore, el PDF de la partitura en tinta (A4, necesita conexión a internet), LilyPond, MIDI y el audio en MP3.</li>
       </ol>
       <p>La barra de menús se abre con Alt o con F10; las flechas recorren los menús, Intro elige y Escape vuelve a la hoja. Alt con la letra subrayada abre cada menú: Alt + A Archivo, Alt + E Edición, Alt + O Formato, Alt + V Ver, Alt + R Reproducir, Alt + Y Ayuda.</p>
       <p><b>Línea braille:</b> con Ver › Braille en puntos (Control + Mayúsculas + L, activado al empezar) la hoja muestra los puntos braille mismos, y NVDA los lleva a la línea braille tal cual, con cualquier tabla braille del lector de pantalla. Con la página de 40 × 25, cada línea de la partitura ocupa una línea braille de 40 celdas. Guardar braille sigue guardando el archivo .bra o .brf.</p>
@@ -9222,6 +9223,40 @@ var PIANO = (function () {
         .catch(function () { box.innerHTML = '<p>No se pudo dibujar la partitura en tinta. Los archivos se exportan igual.</p>'; });
     } catch (e) { box.innerHTML = '<p>No se pudo dibujar la partitura en tinta.</p>'; }
   }
+  // PDF de la partitura en tinta: la misma vista en tinta, en páginas A4, dibujada fuera de la pantalla y pasada a
+  // PDF con jsPDF y svg2pdf (se cargan de internet la primera vez que se usan)
+  var pdfLibs = null;
+  function loadScript(src) { return new Promise(function (ok, ko) { var sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = ko; document.head.appendChild(sc); }); }
+  function loadPdfLibs() {
+    if (!pdfLibs) pdfLibs = loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')
+      .then(function () { return loadScript('https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js'); })
+      .catch(function (e) { pdfLibs = null; throw e; });
+    return pdfLibs;
+  }
+  function inkPdf(xml) {
+    var box = document.createElement('div');
+    box.setAttribute('aria-hidden', 'true');
+    box.style.cssText = 'position:absolute;left:-20000px;top:0;width:1000px;background:#fff;color:#000';
+    document.body.appendChild(box);
+    var done = function (v) { box.remove(); return v; }, fail = function (e) { box.remove(); throw e; };
+    return loadPdfLibs().then(function () {
+      var o = new opensheetmusicdisplay.OpenSheetMusicDisplay(box, { autoResize: false, backend: 'svg', pageFormat: 'A4_P', pageBackgroundColor: '#FFFFFF', drawTitle: true, drawSubtitle: true, drawComposer: true, drawLyricist: true, drawPartNames: true, drawCredits: true });
+      return o.load(xml).then(function () {
+        o.render();
+        var pages = Array.prototype.slice.call(box.querySelectorAll('svg'));
+        if (!pages.length) throw new Error('no se pudo dibujar la partitura');
+        var doc = new window.jspdf.jsPDF({ orientation: 'p', unit: 'pt', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+        return pages.reduce(function (chain, svg, k) {
+          return chain.then(function () {
+            if (k) doc.addPage();
+            var vb = svg.viewBox && svg.viewBox.baseVal, w = (vb && vb.width) || parseFloat(svg.getAttribute('width')) || W, h = (vb && vb.height) || parseFloat(svg.getAttribute('height')) || H;
+            var sc = Math.min(W / w, H / h);
+            return doc.svg(svg, { x: 0, y: 0, width: w * sc, height: h * sc });
+          });
+        }, Promise.resolve()).then(function () { return { blob: doc.output('blob'), pages: pages.length }; });
+      });
+    }).then(done, fail);
+  }
   window.__osmdReady = function () { if (prefs.showInk && D.current) renderInk(); };
 
   // ---------------------------------------------------------------- la hoja: escritura y cambios
@@ -10221,6 +10256,14 @@ var PIANO = (function () {
     expMscz: function () { if (!need('score') || !need('save')) return; later(function () { var base = safeName(titleOut()), p = D.result.pieces[D.pieceIdx]; var r = MSCZ.fromScore(scoreOut(), { title: titleOut(), guitar: !!(p && p.guitar) }); saveFile(base, 'mscz', zip(MSCZ.zipFiles(r.mscx, base)), 'MuseScore'); }); },
     expLy: function () { if (!need('score') || !need('save')) return; var base = safeName(titleOut()); saveFile(base, 'ly', LY.fromScore(scoreOut(), { fileName: base, title: titleOut() }).text, 'LilyPond'); },
     expMid: function () { if (!need('score') || !need('save')) return; var sc = scoreOut(); saveFile(safeName(titleOut()), 'mid', new Blob([MIDI.fromScore(sc, audioOpts(sc))], { type: 'audio/midi' }), 'un programa de música'); },
+    expPdf: function () {
+      if (!need('score') || !need('save')) return;
+      if (typeof opensheetmusicdisplay === 'undefined') { say('Para exportar el PDF en tinta se necesita conexión a internet. Vuelva a intentarlo cuando esté conectado (o exporte a MusicXML y haga el PDF en MuseScore).', true); return; }
+      var base = safeName(titleOut());
+      say('Preparando el PDF de la partitura en tinta, espere un momento…');
+      inkPdf(xmlOut()).then(function (r) { saveFile(base, 'pdf', r.blob, 'un lector de PDF'); announce('PDF listo: ' + plural(r.pages, 'página', 'páginas') + '.'); },
+        function (e) { say('No se pudo crear el PDF: ' + (e && e.message ? errMsg(e) : 'revise la conexión a internet') + '. Puede exportar a MusicXML y hacer el PDF en MuseScore.', true); });
+    },
     expMp3: function () {
       if (!need('score') || !need('save')) return;
       var sc = scoreOut(), base = safeName(titleOut());
