@@ -2542,7 +2542,8 @@ var B2M = (function () {
   var ES_BY_DOTS = {};
   Object.keys(ES_TABLE).forEach(function (ch) { if (/[^\x20-\x7e]/.test(ch)) return; if (!ES_BY_DOTS.hasOwnProperty(ES_TABLE[ch]) || /[a-z]/.test(ch)) ES_BY_DOTS[ES_TABLE[ch]] = ch; });
   function esChar(d) { return ES_BY_DOTS[d]; }
-  return { parse: parse, partsText: partsText, buildXML: buildXML, toUnicode: toUnicode, fromUnicode: fromUnicode, detectMode: detectMode, NABCC: NABCC, esChar: esChar, toText: function (line, mode) { return cellsToText(cellsOf(line, mode), mode); }, cells: function (line, mode) { return cellsOf(line, mode).map(function (c) { return c.d === null ? -1 : c.d; }); } };
+  function lyricSplit(text, mode) { return lyricSyllables(text, lyricLang(text, mode || 'es')); }
+  return { lyricSplit: lyricSplit, parse: parse, partsText: partsText, buildXML: buildXML, toUnicode: toUnicode, fromUnicode: fromUnicode, detectMode: detectMode, NABCC: NABCC, esChar: esChar, toText: function (line, mode) { return cellsToText(cellsOf(line, mode), mode); }, cells: function (line, mode) { return cellsOf(line, mode).map(function (c) { return c.d === null ? -1 : c.d; }); } };
 })();
 
 
@@ -7432,6 +7433,7 @@ var BMML = (function () {
           var syl = byId[r.attrs.id], typ = r.attrs.type || 'single';
           if (typ === 'mute' || !syl) return;
           if (typ === 'continue') { ev.lyrics.push({ verse: verse + 1, extend: true }); return; }
+          ev.sylIds = ev.sylIds || []; ev.sylIds.push(r.attrs.id);
           var stx = kid(syl, 'syllabic_text') || syl, txt = (stx.attrs && stx.attrs.value) || decode(textOf(stx).trim());
           txt = txt.replace(/^[-\s]+|[-\s]+$/g, '');
           if (!txt) return;
@@ -7455,7 +7457,9 @@ var BMML = (function () {
         kids(el, 'ornament').forEach(function (o) { var ot = kid(o, 'ornament_type'), v = ot && ot.attrs.value; if (ORN[v]) ev.orn.push(ORN[v]); else if (v) warn('orn:' + v, 'Ornamento «' + v + '» no reconocido; se omitió.'); });
         var fg = kid(el, 'fingering'); if (fg && fg.attrs.value && ev.pitches[0]) ev.pitches[0].fingering = fg.attrs.value;
         // «merged_text» con una cifra del 1 al 5: una digitación que BME2 no clasificó
-        var mt = kid(el, 'merged_text'); if (!fg && mt && /^[1-5]$/.test(mt.attrs.value || '') && ev.pitches[0]) ev.pitches[0].fingering = mt.attrs.value;
+        var mt = kid(el, 'merged_text'); if (!fg && mt && /^[1-5]$/.test(mt.attrs.value || '') && ev.pitches[0]) { ev.pitches[0].fingering = mt.attrs.value; fingerParts[ctx.L.name + ctx.staff] = true; }
+        // «ligadura de sílaba» de un solo punto (⠁): si la parte lleva digitaciones, es la digitación 1
+        var ss = kid(el, 'syllabic_slur'); if (!fg && ss && FINGER_CELL[textOf(ss).trim()] && ev.pitches[0]) ev.pitches[0].maybeFinger = FINGER_CELL[textOf(ss).trim()];
         if (kid(el, 'fermata')) ev.fermata = true;
       }
       return ev;
@@ -7499,9 +7503,21 @@ var BMML = (function () {
     }
     // signos que BME2 no clasificó (llegan celda por celda): una ligadura (⠈⠉) liga la nota anterior; lo demás se avisa
     var uncRun = '';
+    var FINGER_CELL = { '\u2801': '1', '\u2803': '2', '\u2807': '3', '\u2802': '4', '\u2805': '5' };
+    var fingerParts = {};
     function flushUnknown(ctx) {
       if (!uncRun) return;
       var u = uncRun; uncRun = '';
+      // una cifra de digitación pegada a la nota anterior (⠅ = 5…) que BME2 no clasificó
+      var fm = /^([\u2801\u2803\u2807\u2802\u2805])/.exec(u);
+      if (fm) {
+        var cvf = curStaff(ctx).voice, lastN = null;
+        for (var qf = cvf.length - 1; qf >= 0; qf--) if (cvf[qf].kind === 'note') { lastN = cvf[qf]; break; }
+        if (lastN && cvf[cvf.length - 1] === lastN && !lastN.pitches[0].fingering) {
+          lastN.pitches[0].fingering = FINGER_CELL[fm[1]]; fingerParts[ctx.L.name + ctx.staff] = true;
+          u = u.slice(1); if (!u) return;
+        }
+      }
       if (/\u2808\u2809/.test(u)) {
         var cv = curStaff(ctx).voice;
         for (var q = cv.length - 1; q >= 0; q--) if (cv[q].kind === 'note') {
@@ -7670,10 +7686,43 @@ var BMML = (function () {
     }
     meta.headerLines = lines;
 
+    // digitación 1 escrita con un punto 1 que BME2 tomó por ligadura de sílaba
+    logical.forEach(function (L) { L.measures.forEach(function (M) { Object.keys(M.staves).forEach(function (sk) { M.staves[sk].voices.forEach(function (v) { v.forEach(function (e) {
+      if (e.pitches && e.pitches[0] && e.pitches[0].maybeFinger) { if (fingerParts[L.name + sk]) e.pitches[0].fingering = e.pitches[0].maybeFinger; delete e.pitches[0].maybeFinger; }
+    }); }); }); }); });
+
     // ---------- letra: una sílaba nunca va en la nota en que termina una ligadura de prolongación.
     // Si BME2 la puso ahí (porque no reconoció la ligadura), las sílabas se corren una nota hacia atrás,
     // hasta la nota anterior que quedó sin sílaba.
     var lyrFixed = 0;
+    // orden de todas las sílabas de la letra, tal como están escritas en el archivo
+    var sylOrder = [];
+    (function walkSyl(el) { if (!el.kids) return; if (el.name === 'syllable' && el.attrs.id) sylOrder.push(el); el.kids.forEach(walkSyl); })(data);
+    var sylText = function (syl) { var stx = kid(syl, 'syllabic_text') || syl; return ((stx.attrs && stx.attrs.value) || decode(textOf(stx).trim())).trim(); };
+    logical.forEach(function (L) {
+      for (var s5 = 1; s5 <= L.staves; s5++) {
+        var notes5 = [];
+        L.measures.forEach(function (M) { var S5 = M.staves[s5]; if (S5 && S5.voices[0]) S5.voices[0].forEach(function (e) { if (e.kind === 'note' && !e.grace) notes5.push(e); }); });
+        var linked = notes5.filter(function (e) { return e.lyrics.some(function (l) { return !l.extend && l.verse === 1; }); });
+        // BME2 se equivocó al repartir la letra si puso una sílaba en una nota ligada
+        if (!linked.length || !linked.some(function (e) { return e.pitches[0].tieStop; })) continue;
+        var a0 = notes5.indexOf(linked[0]), a1 = notes5.indexOf(linked[linked.length - 1]);
+        var takers = notes5.slice(a0, a1 + 1).filter(function (e) { return !e.pitches[0].tieStop; });
+        // el texto completo de la letra de esta parte, en el orden del archivo
+        var used = {}; linked.forEach(function (e) { (e.sylIds || []).slice(0, 1).forEach(function (id) { used[id] = 1; }); });
+        var words = [];
+        sylOrder.forEach(function (sy) { if (!used[sy.attrs.id]) return; var t = sylText(sy); if (t) words.push(t); });
+        var text = words.join(' ');
+        var syls = opts.lyricSplit ? opts.lyricSplit(text) : null;
+        var plan = null;
+        if (syls && syls.length === takers.length) plan = syls.map(function (q) { return { text: q.text, syllabic: q.syllabic }; });
+        else if (words.length === takers.length) plan = words.map(function (w) { return { text: w, syllabic: 'single' }; });
+        if (!plan) continue;
+        notes5.slice(a0, a1 + 1).forEach(function (e) { e.lyrics = e.lyrics.filter(function (l) { return l.verse !== 1; }); });
+        takers.forEach(function (e, k) { e.lyrics.unshift({ verse: 1, text: plan[k].text, syllabic: plan[k].syllabic }); });
+        warn('lyrre', 'Letra: BME2 la había repartido mal (había sílabas en notas ligadas); se volvió a repartir, una sílaba por nota.');
+      }
+    });
     logical.forEach(function (L) {
       for (var s4 = 1; s4 <= L.staves; s4++) {
         var seq = [];
@@ -8757,7 +8806,7 @@ var PIANO = (function () {
       }
       if (ext === 'bmml' || BMML.isBmml(textStart)) { // BME2 (Braille Music Editor 2)
         var tb = new TextDecoder('utf-8').decode(u8);
-        var rb = BMML.toMusicXML(tb, { title: base, decode: function (s) { return B2M.toText(B2M.fromUnicode(s, 'es'), 'es'); } });
+        var rb = BMML.toMusicXML(tb, { title: base, decode: function (s) { return B2M.toText(B2M.fromUnicode(s, 'es'), 'es'); }, lyricSplit: function (t) { return B2M.lyricSplit(t, 'es'); } });
         return loadScore(rb.xml, name, 'bmml', rb.warnings.map(function (w) { return { msg: 'BMML: ' + w.msg }; }));
       }
       var isScore = /^(musicxml|xml|mxl|mscz|mscx)$/.test(ext) || head4.slice(0, 2) === 'PK' || /^\s*(<\?xml|<score-partwise|<museScore)/.test(textStart);
