@@ -2659,10 +2659,12 @@ var B2M = (function () {
                 if (pt.acc) acc[akey] = ACC_ALTER[pt.acc];
                 var alter = acc.hasOwnProperty(akey) ? acc[akey] : keyAlter(pt.step, fifths);
                 if (pi === 0) ev.alterOut = alter;
-                var tieK = n + ':' + vi + ':' + pt.step + ':' + pt.oct;
-                var tieStop = !!tieOpen[tieK];
-                delete tieOpen[tieK];
-                if (pt.tie) tieOpen[tieK] = true;
+                // ligaduras de prolongación: por pentagrama y altura, y en el momento justo en que termina la nota ligada
+                // (así una ligadura puede pasar de una voz a otra, como en los acordes de compás o de parte de compás)
+                var tieK = n + ':' + pt.step + ':' + pt.oct, tNow = absTick + used;
+                var tieStop = tieOpen.hasOwnProperty(tieK) && Math.abs(tieOpen[tieK] - tNow) <= 1;
+                if (tieStop) delete tieOpen[tieK]; // las que no se cerraron no estorban: solo cierran una nota que empiece justo donde terminan
+                if (pt.tie && !ev.grace) tieOpen[tieK] = tNow + ev.ticks;
                 var notations = [];
                 if (tieStop) notations.push('<tied type="stop"/>');
                 if (pt.tie) notations.push('<tied type="start"/>');
@@ -3241,6 +3243,10 @@ var M2B = (function () {
         c.push(STEP_DOTS[main.step] | (VAL_ADD[vt] != null ? VAL_ADD[vt] : VAL_ADD.quarter));
         for (var dd = 0; dd < ev.dots; dd++) c.push(DOT);
         if (main.finger && FINGER[main.finger]) c.push(FINGER[main.finger]);
+        // ligadura de una sola nota del acorde: el signo va detrás de esa nota o de su intervalo (no al final del acorde)
+        var tiedAll = ev.pitches.length > 1 && ev.pitches.every(function (p) { return p.tieStart; });
+        var tieEach = ev.pitches.length > 1 && !tiedAll && ev.pitches.some(function (p) { return p.tieStart; });
+        if (tieEach && main.tieStart) c.push(D('4'), D('14'));
         // intervals from the written note
         for (var k = 1; k < ps.length; k++) {
           var p = ps[k], dist = Math.abs(diat(p) - diat(main));
@@ -3251,12 +3257,13 @@ var M2B = (function () {
           if (rhCell(p.pluck)) marks.push({ at: c.length, l: rhCell(p.pluck) });
           c.push(INTERVAL[iv]);
           if (p.finger && FINGER[p.finger]) c.push(FINGER[p.finger]);
+          if (tieEach && p.tieStart) c.push(D('4'), D('14'));
         }
         if (ev.fermata) c.push(D('126'), D('123'));
         // ties: one note or the whole chord
         var tied = ev.pitches.filter(function (p) { return p.tieStart; });
-        if (tied.length && ev.pitches.length > 1 && tied.length === ev.pitches.length) c.push(D('46'), D('14'));
-        else if (tied.length) c.push(D('4'), D('14'));
+        if (tied.length && tiedAll) c.push(D('46'), D('14'));
+        else if (tied.length && !tieEach) c.push(D('4'), D('14'));
         // slurs: a slur sign after every note inside the slur except the last
         slurOpen += ev.slurStart - ev.slurStop;
         if (slurOpen < 0) slurOpen = 0;
@@ -7560,7 +7567,7 @@ var BMML = (function () {
     function measureAt(L, staff, idx) {
       while (L.measures.length <= idx) L.measures.push({ staves: {}, left: null, right: null, ending: null, attrs: null, implicit: false });
       var M = L.measures[idx];
-      if (!M.staves[staff]) M.staves[staff] = { voices: [[]], v: 0 };
+      if (!M.staves[staff]) M.staves[staff] = { voices: [[]], v: 0, segStart: 0, segVoices: [0], stemVoice: -1 };
       return M;
     }
     function curStaff(ctx) { // compás y voz en que se escribe ahora
@@ -7568,6 +7575,8 @@ var BMML = (function () {
       var M = measureAt(L, s, idx), S = M.staves[s];
       return { M: M, S: S, voice: S.voices[S.v], idx: idx };
     }
+    // fin de una voz: su comienzo (las voces de un acorde parcial empiezan en la parte del compás) + sus duraciones
+    function vEnd(v) { return (v.start || 0) + v.reduce(function (s, e) { return s + ((e.kind === 'note' || e.kind === 'rest') && !e.grace || e.kind === 'gap' ? e.ticks : 0); }, 0); }
     function closeMeasure(ctx) {
       var L = ctx.L, s = ctx.staff, idx = L.counters[s] || 0;
       var M = L.measures[idx];
@@ -7626,6 +7635,9 @@ var BMML = (function () {
         kids(kid(nd, 'intervals'), 'interval_ref').forEach(function (r) {
           var idd = kid(r, 'interval_data'), ip = num(kid(idd, 'pitch')), ial = num(kid(idd, 'alteration'));
           var iel = byId[r.attrs.id], iacc = iel && kid(iel, 'accidental');
+          // octava con signo de octava propio (⠸⠤, ⠐⠤…) que BME2 leyó como unísono: va una octava en el sentido de lectura de los intervalos de la parte
+          var ity = iel && kid(iel, 'interval_type');
+          if (ip === p && ity && ity.attrs.value === '8') { ip = p + (ctx.chordDir === 'up' ? 7 : -7); if (ial === null) ial = alt; warn('uni8', 'Octavas con signo de octava (⠸⠤, ⠐⠤…) que BME2 leyó como unísono: se escribieron una octava ' + (ctx.chordDir === 'up' ? 'arriba' : 'abajo') + ', en el sentido de lectura de los intervalos de esa mano; conviene revisarlas con la tinta.'); }
           if (ial === null) ial = iacc ? Number(iacc.attrs.value) : (measAcc[st][ip] !== undefined ? measAcc[st][ip] : keyAlter(fifths, STEPS[((ip % 7) + 7) % 7]));
           measAcc[st][ip] = ial;
           var q = pitchOf(ip, ial);
@@ -7635,12 +7647,29 @@ var BMML = (function () {
           ev.pitches.push(q);
         });
         var tieEl = el && kid(el, 'tie');
-        if (tieEl || kids(kid(nd, 'ties'), 'tie_ref').some(function (t) { return t.attrs.type === 'start'; })) pt.tieStart = true;
+        // la ligadura (⠈⠉) escrita después de un intervalo liga la nota de ese intervalo, no la nota principal
+        var tieOwner = pt, tieOnMain = kids(kid(nd, 'ties'), 'tie_ref').some(function (t) { return t.attrs.type === 'start'; });
+        if (tieEl && tieEl.attrs.value !== 'chord' && !tieOnMain) { // si BME2 guardó la ligadura en la nota principal, vale esa
+          var ivBefore = null;
+          for (var ki = 0; ki < el.kids.length && el.kids[ki] !== tieEl; ki++) if (el.kids[ki].name === 'interval') ivBefore = el.kids[ki].attrs.id;
+          if (ivBefore) {
+            var irefs = kids(kid(nd, 'intervals'), 'interval_ref');
+            for (var kj = 0; kj < irefs.length; kj++) if (irefs[kj].attrs.id === ivBefore && ev.pitches[kj + 1]) { tieOwner = ev.pitches[kj + 1]; break; }
+          }
+        }
+        if (tieEl || kids(kid(nd, 'ties'), 'tie_ref').some(function (t) { return t.attrs.type === 'start'; })) tieOwner.tieStart = true;
         if (tieEl && tieEl.attrs.value === 'chord') ev.pitches.forEach(function (q) { q.tieStart = true; });
         // ligaduras de prolongación: cierran la nota anterior de la misma altura en el pentagrama
         tieOpen[st] = tieOpen[st] || {};
-        ev.pitches.forEach(function (q) { if (tieOpen[st][q.key]) { q.tieStop = true; delete tieOpen[st][q.key]; } });
-        ev.pitches.forEach(function (q) { if (q.tieStart) tieOpen[st][q.key] = true; });
+        // la ligadura cierra la nota de la misma altura del pentagrama que empieza justo donde termina la nota ligada
+        // (en la misma voz o en otra: acordes de compás y de parte de compás); BME2 a veces enlaza mal el final
+        var csN = curStaff(ctx), idxN = csN.idx, posN = vEnd(csN.voice);
+        function measEnd(i) { var Mx = ctx.L.measures[i], mx = 0; if (Mx) Object.keys(Mx.staves).forEach(function (k) { Mx.staves[k].voices.forEach(function (v) { mx = Math.max(mx, vEnd(v)); }); }); return mx; }
+        ev.pitches.forEach(function (q) {
+          var o = tieOpen[st][q.key];
+          if (o && ((o.idx === idxN && Math.abs(o.end - posN) <= 1) || (o.idx === idxN - 1 && posN === 0 && o.end >= measEnd(o.idx) - 1))) { q.tieStop = true; delete tieOpen[st][q.key]; }
+        });
+        ev.pitches.forEach(function (q) { if (q.tieStart) tieOpen[st][q.key] = { idx: idxN, end: posN + (ev.ticks || 0) }; });
         // letra
         kids(kid(nd, 'lyrics'), 'syllable_ref').forEach(function (r, verse) {
           var syl = byId[r.attrs.id], typ = r.attrs.type || 'single';
@@ -7667,7 +7696,7 @@ var BMML = (function () {
           if (ARTIC[v]) { if (ev.artic.indexOf(ARTIC[v]) < 0) ev.artic.push(ARTIC[v]); }
           else warn('nu:' + v, 'Signo de articulación «' + v + '» no reconocido; se omitió.');
         });
-        kids(el, 'ornament').forEach(function (o) { var ot = kid(o, 'ornament_type'), v = ot && ot.attrs.value; if (ORN[v]) ev.orn.push(ORN[v]); else if (v) warn('orn:' + v, 'Ornamento «' + v + '» no reconocido; se omitió.'); });
+        kids(el, 'ornament').forEach(function (o) { var ot = kid(o, 'ornament_type'), v = ot && ot.attrs.value; if (/^arpeggio/.test(v || '')) { ev.arpeggio = /down/.test(v) ? 'down' : /up/.test(v) ? 'up' : 'none'; return; } if (ORN[v]) ev.orn.push(ORN[v]); else if (v) warn('orn:' + v, 'Ornamento «' + v + '» no reconocido; se omitió.'); });
         var fg = kid(el, 'fingering'); if (fg && fg.attrs.value && ev.pitches[0]) ev.pitches[0].fingering = fg.attrs.value;
         // «merged_text» con una cifra del 1 al 5: una digitación que BME2 no clasificó
         var mt = kid(el, 'merged_text'); if (!fg && mt && /^[1-5]$/.test(mt.attrs.value || '') && ev.pitches[0]) { ev.pitches[0].fingering = mt.attrs.value; fingerParts[ctx.L.name + ctx.staff] = true; }
@@ -7734,7 +7763,9 @@ var BMML = (function () {
       if (/\u2808\u2809/.test(u)) {
         var cv = curStaff(ctx).voice;
         for (var q = cv.length - 1; q >= 0; q--) if (cv[q].kind === 'note') {
-          var lastP = cv[q].pitches[0]; lastP.tieStart = true; tieOpen[ctx.staff] = tieOpen[ctx.staff] || {}; tieOpen[ctx.staff][lastP.key] = true; break;
+          var lastP = cv[q].pitches[0]; lastP.tieStart = true; tieOpen[ctx.staff] = tieOpen[ctx.staff] || {};
+          var endQ = cv.start || 0; for (var qq = 0; qq <= q; qq++) if (((cv[qq].kind === 'note' || cv[qq].kind === 'rest') && !cv[qq].grace) || cv[qq].kind === 'gap') endQ += cv[qq].ticks;
+          tieOpen[ctx.staff][lastP.key] = { idx: curStaff(ctx).idx, end: endQ }; break;
         }
         u = u.replace(/\u2808\u2809/g, '');
         if (/^\u2822?$/.test(u)) return; // 26 antes de la ligadura: parte del mismo signo
@@ -7762,7 +7793,7 @@ var BMML = (function () {
     function walkPart(partEl) {
       var m = map[partEl.attrs.id];
       if (!m) return;
-      var ctx = { L: m.L, staff: m.staff };
+      var ctx = { L: m.L, staff: m.staff, chordDir: (src[partEl.attrs.id] || {}).chordDir || 'down' };
       inMusic = true;
       partEl.kids.forEach(function (el) {
         if (el.text !== undefined) return;
@@ -7770,6 +7801,9 @@ var BMML = (function () {
         if (n === 'generic_text') {
           var gt = el.attrs.type || 'text';
           if (/^(text|generic_text)$/.test(gt)) { pendingText.push(textOf(el).replace(/\n/g, '')); return; }
+          // ⠼ + cifra baja dentro de la música (⠼⠂, ⠼⠆…): casilla de 1.ª, 2.ª vez
+          var gtx = textOf(el).trim(), gem = /^\u283c([\u2802\u2806\u2812\u2832\u2822\u2816\u2836\u2826\u2814\u2834]+)\u2804?$/.exec(gtx);
+          if (gt === 'number' && gem) { flushText(ctx); curStaff(ctx).M.ending = gem[1].split('').map(function (ch) { return '\u2834\u2802\u2806\u2812\u2832\u2822\u2816\u2836\u2826\u2814'.indexOf(ch); }).join(','); return; }
           return; // números de página, de sección o de compás
         }
         if (n === 'unknown') { flushText(ctx); uncRun += textOf(el); return; }
@@ -7806,12 +7840,38 @@ var BMML = (function () {
             push(ctx, er); return;
           }
           case 'inaccord': {
-            var cc = curStaff(ctx);
-            if (el.attrs.value === 'part') warn('inacc', 'Acordes parciales de compás («en acorde» parcial): las voces se alinearon desde el comienzo del compás.');
-            cc.S.voices.push([]); cc.S.v = cc.S.voices.length - 1;
+            // ⠣⠜ acorde de compás completo: otra voz desde el comienzo del compás.
+            // ⠐⠂ acorde de parte de compás: otra voz desde el comienzo de la parte (tras el último ⠨⠅).
+            // ⠨⠅ división de compás: termina la parte; la música sigue en la primera voz de la parte, donde terminó la parte.
+            var cc = curStaff(ctx), SC = cc.S, iv = el.attrs.value;
+            if (iv === 'division') {
+              var segEnd = SC.segStart;
+              SC.segVoices.forEach(function (k) { segEnd = Math.max(segEnd, vEnd(SC.voices[k])); });
+              var mainV = SC.segVoices[0], mv = SC.voices[mainV], gapT = segEnd - vEnd(mv);
+              if (gapT > 0) mv.push({ kind: 'gap', ticks: gapT });
+              SC.v = mainV; SC.segStart = segEnd; SC.segVoices = [mainV];
+              return;
+            }
+            var nv = []; nv.start = iv === 'part' ? SC.segStart : 0;
+            SC.voices.push(nv); SC.v = SC.voices.length - 1;
+            if (iv === 'part') SC.segVoices.push(SC.v); else { SC.segStart = 0; SC.segVoices = [SC.v]; }
             return;
           }
-          case 'stem': warn('stem', 'Plicas de acorde (otra voz escrita con plicas) no se leen todavía; se omitieron.'); return;
+          case 'stem': { // plica de acorde (⠸⠅…): la nota anterior suena también, con esa duración, en otra voz
+            var cs = curStaff(ctx), SV = cs.S, cvs = cs.voice, sdat = kid(el, 'stem_data'), sdur = num(kid(sdat, 'duration'));
+            var lastI = -1; for (var qi = cvs.length - 1; qi >= 0; qi--) if (cvs[qi].kind === 'note') { lastI = qi; break; }
+            if (lastI < 0 || !sdur) return;
+            var lastE = cvs[lastI], at = (cvs.start || 0);
+            for (var qj = 0; qj < lastI; qj++) if (((cvs[qj].kind === 'note' || cvs[qj].kind === 'rest') && !cvs[qj].grace) || cvs[qj].kind === 'gap') at += cvs[qj].ticks;
+            var tv = SV.stemVoice >= 0 ? SV.voices[SV.stemVoice] : null;
+            if (!tv || vEnd(tv) > at) { tv = []; tv.start = at; tv.stem = true; SV.voices.push(tv); SV.stemVoice = SV.voices.length - 1; }
+            else if (vEnd(tv) < at) tv.push({ kind: 'gap', ticks: at - vEnd(tv) });
+            var sty = typeOf(sdur, null), p0 = lastE.pitches[0];
+            tv.push({ kind: 'note', grace: false, type: sty.type, dots: sty.dots, ticks: sty.ticks, tup: null, artic: [], orn: [], dirs: [], lyrics: [], slurs: [], fermata: false,
+              pitches: [{ step: p0.step, oct: p0.oct, alter: p0.alter, key: p0.key }] });
+            return;
+          }
+          case 'barline_left': { var bl = el.attrs.value || 'heavy_light'; curStaff(ctx).M.left = bl; return; } // ⠣⠶ al comienzo del compás: barra de repetición
           case 'barline': {
             var bt = kid(el, 'barline_type'), val = (bt && bt.attrs.value) || el.attrs.value || 'space';
             var loc = el.attrs.location || (/^heavy_light/.test(val) ? 'left' : 'right');
@@ -7959,7 +8019,7 @@ var BMML = (function () {
     var nMeasures = 0; logical.forEach(function (L) { nMeasures = Math.max(nMeasures, L.measures.length); });
     stats.measures = nMeasures;
     // compás de anacrusa: el primero más corto que el compás
-    function voiceLen(v) { return v.reduce(function (s, e) { return s + (e.kind === 'note' || e.kind === 'rest' ? (e.grace ? 0 : e.ticks) : 0); }, 0); }
+    function voiceLen(v) { return vEnd(v); }
     function measLen(i) { var mx = 0; logical.forEach(function (L) { var M = L.measures[i]; if (!M) return; Object.keys(M.staves).forEach(function (s) { M.staves[s].voices.forEach(function (v) { mx = Math.max(mx, voiceLen(v)); }); }); }); return mx; }
     var curTime = { beats: 4, type: 4 }, pickup = false;
     for (var gi = 0; gi < globalAttr.length; gi++) if (globalAttr[gi] && globalAttr[gi].time) { curTime = globalAttr[gi].time; break; }
@@ -7986,10 +8046,12 @@ var BMML = (function () {
       var keyNow = null, timeNow = null;
       // casillas de 1.ª y 2.ª vez: cada una dura hasta la barra de repetición, una doble barra o la casilla siguiente
       var endAt = {}; // índice del compás en que termina → { n, type }
+      var prevEndLen = 0; // la 2.ª casilla, si nada la termina antes, dura lo mismo que la 1.ª
       for (var ei = 0; ei < nMeasures; ei++) {
         var EM = L.measures[ei]; if (!EM || !EM.ending) continue;
         var ej = ei;
         while (ej < nMeasures - 1) {
+          if (prevEndLen && !/^1(,|$)/.test(EM.ending) && ej - ei + 1 >= prevEndLen) break;
           var R0 = L.measures[ej] && L.measures[ej].right;
           if (R0 && !/^(space|newline)$/.test(R0)) break;
           var NX = L.measures[ej + 1]; if (!NX || NX.ending) break;
@@ -7997,6 +8059,7 @@ var BMML = (function () {
         }
         var R1 = L.measures[ej] && L.measures[ej].right;
         endAt[ej] = { n: EM.ending, type: R1 && /^dots/.test(R1) ? 'stop' : 'discontinue' };
+        prevEndLen = /^dots/.test(R1 || '') ? ej - ei + 1 : 0;
       }
       var wedgeOpen = {};
       for (var mi = 0; mi < nMeasures; mi++) {
@@ -8030,8 +8093,10 @@ var BMML = (function () {
             if (!first && pos > 0) out.push('      <backup><duration>' + pos + '</duration></backup>');
             first = false; pos = 0;
             var vnum = (s2 - 1) * 4 + vi + 1;
+            if (v.start > 0) { out.push('      <forward><duration>' + v.start + '</duration><voice>' + vnum + '</voice>' + (L.staves > 1 ? '<staff>' + s2 + '</staff>' : '') + '</forward>'); pos += v.start; }
             var staffTag = L.staves > 1 ? '<staff>' + s2 + '</staff>' : '';
             v.forEach(function (e) {
+              if (e.kind === 'gap') { out.push('      <forward><duration>' + e.ticks + '</duration><voice>' + vnum + '</voice>' + staffTag + '</forward>'); pos += e.ticks; return; }
               if (e.kind === 'dir') {
                 var dt = e.dyn ? '<dynamics><' + e.dyn + '/></dynamics>' : e.wedge ? '<wedge type="' + (e.wedge === 'stop' ? 'stop' : e.wedge) + '"/>' : '<words>' + esc(e.words) + '</words>';
                 if (e.wedge && e.wedge !== 'stop') wedgeOpen[s2] = true;
@@ -8071,6 +8136,7 @@ var BMML = (function () {
                   if (e.orn.length) nt += '<ornaments>' + e.orn.map(function (a) { return '<' + a + '/>'; }).join('') + '</ornaments>';
                   if (e.fermata) nt += '<fermata type="upright"/>';
                 }
+                if (pt && e.arpeggio) nt += e.arpeggio === 'up' || e.arpeggio === 'down' ? '<arpeggiate direction="' + e.arpeggio + '"/>' : '<arpeggiate/>';
                 if (pt && pt.fingering) nt += '<technical><fingering>' + esc(pt.fingering) + '</fingering></technical>';
                 if (nt) x += '<notations>' + nt + '</notations>';
                 if (ci === 0) e.lyrics.forEach(function (ly) {
