@@ -9306,6 +9306,19 @@ var PIANO = (function () {
     autosave(); syncMenus();
   });
   function focusEditor() { try { brl.focus(); } catch (e) {} }
+  // foco perdido: si el foco queda en el cuerpo de la página (porque se cerró o se rehízo el elemento que lo tenía, por
+  // ejemplo la lista de avisos al volver a convertir), vuelve solo a la hoja; no actúa con un diálogo abierto, con la
+  // ventana en segundo plano ni justo después de un clic del ratón
+  var lastPointerAt = 0;
+  document.addEventListener('pointerdown', function () { lastPointerAt = Date.now(); }, true);
+  function rescueFocus() {
+    var a = document.activeElement;
+    if (a && a !== document.body && a !== document.documentElement && document.contains(a)) return;
+    if (!document.hasFocus() || document.querySelector('dialog[open]') || Date.now() - lastPointerAt < 1500) return;
+    focusEditor();
+  }
+  document.addEventListener('focusout', function () { setTimeout(rescueFocus, 150); }, true);
+  setInterval(rescueFocus, 1000);
 
   // ---------------------------------------------------------------- guardar
   var downloads = null, standalone = !(window.claude && window.claude.use);
