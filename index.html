@@ -854,7 +854,7 @@ var B2M = (function () {
       for (var q = 0; q + 1 < cs.length; q++) if (cs[q] === 41 && STRING_NUM.hasOwnProperty(cs[q + 1])) nStr++;
       guitar = nStr >= 2 || /guitarra/i.test(text) || rawLines.some(function (r, k) { return k > 0 && /^\s*[pimacx]+(?:\s+[pimacx]+)+\s*$/i.test(r); });
     }
-    opts = Object.assign({}, opts, { guitar: opts.guitar != null ? opts.guitar : guitar, marginNums: marginNums });
+    opts = Object.assign({}, opts, { guitar: opts.guitar != null ? opts.guitar : guitar, guitarAuto: opts.guitar == null, marginNums: marginNums });
     var SIG_TOKEN = /^(?:#[A-Ja-j]+[%<]|[%<*]+)?(?:#[A-Ja-j]+[1-90]+|[._]C)$|^(?:#[A-Ja-j]+[%<]|[%<]+)$/;
     var extra = [];
     var lines = [];
@@ -924,6 +924,82 @@ var B2M = (function () {
           else if (!x.clef && !esPianoName) esPianoName = w.charAt(0).toUpperCase() + w.slice(1);
         });
         if (!labels.length) { labels = null; esOpeners = null; }
+      }
+    }
+    // ONCE (.bra): partitura en columnas. Cada línea es una voz y los compases van separados por 456 sueltos (⠸), con espacios
+    // para alinear las columnas; un coral a cuatro voces son grupos de cuatro líneas seguidas. Si hay letra, va en la línea de
+    // debajo de la música, alineada con ella.
+    var colLabel = {}, colLyric = {}, colSyl = {}, colMap = {};
+    if (mode === 'es') {
+      var SEP = /(^|\s)%(?=\s|$)/g;
+      var isColLine = function (r0) { return r0.trim() && (r0.match(SEP) || []).length >= 1 && !/(^|\s)(#[a-j]+\s+)?[{%]\|/.test(r0); };
+      var isLyrLine = function (r0) {
+        var tk = r0.replace(SEP, ' ').trim().split(/\s+/).filter(Boolean);
+        var tx = tk.map(function (t0) { return cellsToText(cellsOf(t0, mode), mode); });
+        return tk.length && tx.every(function (t0) { return /^[A-Za-zÀ-ÿ]+(?:-[A-Za-zÀ-ÿ]+)*[-.,;:?!'¿¡]*$/.test(t0); }) &&
+          tx.filter(function (t0) { return /[aeiouáéíóúü]/i.test(t0); }).length >= tk.length * 0.6;
+      };
+      var segs = function (r0) { // compases de la línea, sin los espacios de alineación
+        return r0.split(/(?:^|\s)%(?=\s|$)/).map(function (x) { return x.replace(/\s+/g, ''); }).filter(function (x, q, arr) { return x || q < arr.length - 1; });
+      };
+      for (var b0 = 0; b0 < rawLines.length; b0++) {
+        if (!isColLine(rawLines[b0])) continue;
+        var b1 = b0; while (b1 < rawLines.length && isColLine(rawLines[b1])) b1++;
+        // el último compás puede quedar solo en su línea (sin 456), con la barra final, y su letra debajo
+        while (b1 < rawLines.length && rawLines[b1].trim() && (/2k\s*$/.test(rawLines[b1]) || (isLyrLine(rawLines[b1]) && b1 > b0 && !isLyrLine(rawLines[b1 - 1])))) b1++;
+        if (b1 - b0 < 2) { b0 = b1; continue; }
+        var idxs = []; for (var q1 = b0; q1 < b1; q1++) idxs.push(q1);
+        var mus = idxs.filter(function (q) { return !isLyrLine(rawLines[q]); }), lyrOf = {};
+        idxs.forEach(function (q) { if (isLyrLine(rawLines[q]) && q > b0 && mus.indexOf(q - 1) >= 0) lyrOf[q - 1] = q; });
+        // número de voces: el mayor divisor con el mismo número de compases en cada línea del grupo
+        var nSeg = function (q) { return (rawLines[q].match(SEP) || []).length + (/2k\s*$/.test(rawLines[q]) ? 1 : 0); };
+        var V = 1;
+        for (var vv = mus.length; vv >= 2; vv--) {
+          if (mus.length % vv) continue;
+          var okV = true;
+          for (var g0 = 0; g0 < mus.length && okV; g0 += vv) for (var g1 = 1; g1 < vv; g1++) if (nSeg(mus[g0 + g1]) !== nSeg(mus[g0])) okV = false;
+          if (okV) { V = vv; break; }
+        }
+        // líneas nuevas: letra antes de su música (así la toma el lector), compases separados por un espacio
+        var newL = [], meta0 = [];
+        mus.forEach(function (q, mi0) {
+          var O = rawLines[q];
+          if (lyrOf[q] != null) {
+            // columnas donde empieza cada sílaba (sin el signo de mayúscula), para ponerla bajo su nota
+            var LY = rawLines[lyrOf[q]], sc = [], sy = [], startW = true;
+            for (var c0 = 0; c0 < LY.length; c0++) {
+              var ch0 = LY[c0];
+              if (ch0 === ' ' || (ch0 === '%' && (c0 === 0 || LY[c0 - 1] === ' '))) { startW = true; continue; }
+              if (ch0 === '-') { startW = true; if (sy.length) sy[sy.length - 1].hy = true; continue; }
+              if (startW && ch0 !== '{') { sc.push(c0 + 1); sy.push({ text: '', hy: false, first: !sy.length || !sy[sy.length - 1].hy }); startW = false; }
+              if (sy.length && !startW) sy[sy.length - 1].text += ch0;
+            }
+            newL.push(LY.replace(SEP, ' ').replace(/\s+/g, ' ').trim()); meta0.push({ lyr: { cols: sc, syl: sy } });
+          }
+          // la música sin los espacios de alineación, y de qué columna original viene cada celda
+          var T = '', map = [], seg0 = [];
+          O.split('').forEach(function (ch0, c0) {
+            var sep = ch0 === '%' && (c0 === 0 || /\s/.test(O[c0 - 1])) && (c0 === O.length - 1 || /\s/.test(O[c0 + 1]));
+            if (sep) { if (T && T[T.length - 1] !== ' ') { T += ' '; map.push(0); } return; }
+            if (/\s/.test(ch0)) return;
+            T += ch0; map.push(c0 + 1);
+          });
+          T = T.replace(/\s+$/, '');
+          newL.push(T); meta0.push({ label: V > 1 ? 'V' + (mi0 % V + 1) : null, map: map });
+        });
+        while (newL.length < b1 - b0) { newL.push(''); meta0.push({}); }
+        newL.forEach(function (t0, q) {
+          rawLines[b0 + q] = t0;
+          if (meta0[q].lyr) { colLyric[b0 + q] = true; colSyl[b0 + q + 1] = meta0[q].lyr; }
+          if (meta0[q].label) colLabel[b0 + q] = meta0[q].label;
+          if (meta0[q].map && lyrOf[mus[0]] !== undefined || (meta0[q].map && newL.some(function (x, z) { return meta0[z].lyr; }))) colMap[b0 + q + 1] = meta0[q].map;
+        });
+        if (V > 1 && !labels) {
+          labels = []; esOpeners = esOpeners || {};
+          var NAMES4 = ['Soprano', 'Contralto', 'Tenor', 'Bajo'];
+          for (var vq = 1; vq <= V; vq++) { labels.push('V' + vq); labelNames['V' + vq] = V === 4 ? NAMES4[vq - 1] : 'Voz ' + vq; }
+        }
+        b0 = b1;
       }
     }
     var rhLines = {}, firstMetro = null;
@@ -1004,6 +1080,9 @@ var B2M = (function () {
         }
       }
       if (mode === 'ascii') r = r.replace(/(\S)\s{3,}#[A-Ja-j]{1,4}$/, '$1');
+      if (mode === 'es' && colLyric[k]) { lines.push({ no: k + 1, raw: r.trim(), cells: cellsOf(r.trim(), mode), kind: 'text', textLike: true, lyric: true }); return; }
+      if (mode === 'es' && colLabel[k]) { lines.push({ no: k + 1, raw: r, cells: cellsOf(r, mode), kind: 'music', label: colLabel[k] }); return; }
+      if (mode === 'es' && colMap[k + 1]) { var cl0 = cellsOf(r, mode); lines.push({ no: k + 1, raw: r, cells: cl0, kind: isSigLine(cl0) ? 'sig' : 'music' }); return; }
       if (mode === 'es') {
         // letra con el prefijo de letra (56-23) en la línea de encima de la música; «⠤⠤» = sin texto
         if (/^\s*";/.test(r)) {
@@ -1069,6 +1148,9 @@ var B2M = (function () {
           if (capW || abbrTempo || (nW >= 2 && nW >= etoks.length * 0.5) || /2#[a-j]+\|/.test(tr2)) {
             var sgt = etoks.filter(function (t0, q0) { return q0 > 0 && ES_SIG.test(t0); })[0];
             var tp = etoks.filter(function (t0) { return t0 !== sgt; }).join(' ');
+            // armadura y compás separados por un espacio al final de la línea («Allegretto ⠣ ⠼⠋⠦»)
+            var te = etoks.length;
+            if (te >= 3 && /^[23]{1,7}$/.test(etoks[te - 2]) && /^#[a-j]+[,;:*?+=<}>]+$|^[{%]c$/.test(etoks[te - 1])) { sgt = etoks[te - 2] + etoks[te - 1]; tp = etoks.slice(0, te - 2).join(' '); }
             // inside a piece (after its signature or a music line) a line of words is the lyrics written above the music (Manual Internacional);
             // the title of the next part, just before its signature, is turned back into text further down
             var lastNB = null;
@@ -1142,8 +1224,19 @@ var B2M = (function () {
       cur.lines.push(l);
     });
     if (opts.debugLines) opts.debugLines.push.apply(opts.debugLines, lines);
-    var popts = Object.assign({}, opts, { labels: labels, labelNames: labelNames, pianoName: esOpeners ? esPianoName : '', pageTitle: pageTexts[0] || '' });
-    var out = pieces.map(function (p) { p.mode = mode; return parsePiece(p, popts); }).filter(function (p) { return p.measureCount > 0; });
+    var popts = Object.assign({}, opts, { colSyl: colSyl, colMap: colMap, labels: labels, labelNames: labelNames, pianoName: esOpeners ? esPianoName : '', pageTitle: pageTexts[0] || '' });
+    var out = pieces.map(function (p) {
+      p.mode = mode;
+      // varias obras en el archivo: la guitarra se decide en cada una (un coral y una pieza de guitarra en el mismo archivo)
+      var po = popts;
+      if (pieces.length > 1 && popts.guitar && opts.guitarAuto) {
+        var ptxt = (p.blocks || []).map(function (b) { return b.join(' '); }).join(' ') + ' ' + (p.lines || []).filter(function (l) { return l.kind === 'text'; }).map(function (l) { return l.raw; }).join(' ');
+        var pg = /guitar/i.test(ptxt);
+        if (mode === 'es' && !pg) { var ns = 0; (p.lines || []).forEach(function (l) { if (l.kind !== 'music') return; var cs = l.cells.map(function (c) { return c.d; }); for (var q = 0; q + 1 < cs.length; q++) if (cs[q] === 41 && STRING_NUM.hasOwnProperty(cs[q + 1])) ns++; }); pg = ns >= 2; }
+        if (!pg) po = Object.assign({}, popts, { guitar: false });
+      }
+      return parsePiece(p, po);
+    }).filter(function (p) { return p.measureCount > 0; });
     if (firstMetro && out[0] && !out[0].tempo) out[0].tempo = firstMetro;
     // la digitación de la mano derecha va a la nota de arriba (la línea de música anterior, en la misma columna)
     if (Object.keys(rhLines).length) out.forEach(function (pc) {
@@ -1296,7 +1389,7 @@ var B2M = (function () {
       if (lo.kind === 'lyric') {
         var lt = lyricText(lo.cells, src.mode);
         if (pendingLyric && pendingLyric.used === false) pendingLyric.text += ' ' + lt; // a lyric line that runs over
-        else { pendingLyric = { text: lt, line: lineNo, used: false }; lyricChunks.push(pendingLyric); }
+        else { pendingLyric = { text: lt, line: lineNo, used: false, col: opts.colSyl && opts.colSyl[lineNo] || null }; lyricChunks.push(pendingLyric); }
         return;
       }
       if (lo.kind === 'blank' || lo.kind === 'page') { if (lo.kind === 'blank') closeMeasure(cur); return; }
@@ -1788,7 +1881,7 @@ var B2M = (function () {
       var u = unk[k];
       warnings.push({ line: u.line, col: u.col, msg: 'Signo «' + u.ch + '» (puntos ' + dotsName(u.d) + ') no reconocido' + (u.n > 1 ? ': aparece ' + u.n + ' veces, la primera aquí' : '') + '; se ignoró.' });
     });
-    var piece = { lyricChunks: lyricChunks.filter(function (c) { return c.used; }).length ? lyricChunks : [], tempo: piecesTempo, labels: opts.labels, labelNames: opts.labelNames, pianoName: opts.pianoName || '', guitar: !!opts.guitar, pickup: pickup, staves: staves, timeAt: timeAt, keyAt: keyAt, clefAt: clefAt, warnings: warnings, textLines: src.textLines };
+    var piece = { lyricChunks: lyricChunks.filter(function (c) { return c.used; }).length ? lyricChunks : [], tempo: piecesTempo, labels: opts.labels, labelNames: opts.labelNames, pianoName: opts.pianoName || '', colMap: opts.colMap || null, guitar: !!opts.guitar, pickup: pickup, staves: staves, timeAt: timeAt, keyAt: keyAt, clefAt: clefAt, warnings: warnings, textLines: src.textLines };
     var bl = (src.blocks || []).filter(function (b) { return b.join('').trim(); });
     // instrument names and the composer line (with dates) are not titles
     var INSTR = /^(piano|pianoforte|guitarra|guitar|guitare|canto|voz|voice|viol[ií]n|violin|flauta|flute|[oó]rgano|organ|clave|harpsichord|coro|choir)$/i;
@@ -1817,6 +1910,9 @@ var B2M = (function () {
       });
       return o;
     });
+    // «J. S. Bach» al comienzo, solo: el compositor
+    if (!composer && bl.length > 1 && bl[0].length === 1 && /^(?:[A-ZÁÉÍÓÚÑ]\.\s*){1,3}[A-ZÁÉÍÓÚÑ][a-záéíóúñü'-]+$/.test(bl[0][0].trim())) { composer = bl[0][0].trim(); bl = bl.slice(1); }
+    else if (!composer && bl.length && bl[0].length > 1 && /^(?:[A-ZÁÉÍÓÚÑ]\.\s*){1,3}[A-ZÁÉÍÓÚÑ][a-záéíóúñü'-]+$/.test(bl[0][0].trim())) { composer = bl[0][0].trim(); bl[0] = bl[0].slice(1); }
     piece.composer = composer; piece.instrument = instrument;
     var TEMPO = /^(andante|andantino|allegro|allegretto|moderato|lento|largo|adagio|presto|vivo|vivace|tempo|grave|maestoso|larghetto|tranquillo|vigoroso|alegre|animado|moderado|despacio|tranquilo|r[aá]pido|ligero|lento|con moto|con brio|cantabile|cantando|espressivo|expresivo|dolce|grazioso|gracioso|scherzando|energico|en[eé]rgico|sostenuto|giocoso|marcato|lebhaft|langsam|m[aä]ssig|ruhig|schnell|frisch|munter|nicht|mit)\b/i;
     var NAME = /^([A-ZÁÉÍÓÚÑ][A-Za-záéíóúñü'’.\-]*\s){1,3}[A-ZÁÉÍÓÚÑ][A-Za-záéíóúñü'’\-]+$/;
@@ -2298,11 +2394,16 @@ var B2M = (function () {
   // A note starts a new syllable unless it continues a tie or a slur (in vocal parts the slur marks a melisma).
   function lyricSyllables(text, lang) {
     var syl = [];
+    // «ge- schla- gen»: un guion al final une la sílaba con la siguiente palabra escrita
+    text = text.replace(/([A-Za-zÀ-ÿ])-\s+(?=[A-Za-zÀ-ÿ])/g, '$1-');
     text.split(/\s+/).filter(Boolean).forEach(function (tok) {
       if (/^[^A-Za-zÀ-ÿ0-9]+$/.test(tok)) { if (syl.length) syl[syl.length - 1].text += tok; return; }
-      var ps = syllabify(tok, lang);
+      // un guion al final: la palabra sigue en la línea de letra siguiente
+      var cont = /[A-Za-zÀ-ÿ]-$/.test(tok);
+      var ps = syllabify(cont ? tok.slice(0, -1) : tok, lang);
       ps.forEach(function (p, k) {
-        syl.push({ text: p, syllabic: ps.length === 1 ? 'single' : k === 0 ? 'begin' : k === ps.length - 1 ? 'end' : 'middle', wordEnd: k === ps.length - 1, wordStart: k === 0 });
+        var last = k === ps.length - 1;
+        syl.push({ text: p, syllabic: ps.length === 1 ? (cont ? 'begin' : 'single') : k === 0 ? 'begin' : last && !cont ? 'end' : 'middle', wordEnd: last && !cont, wordStart: k === 0 });
       });
     });
     return syl;
@@ -2338,6 +2439,28 @@ var B2M = (function () {
       groups.forEach(function (g) {
         if (g.chunk == null) return;
         var ch = chunks[g.chunk];
+        // letra escrita debajo de la música, alineada: cada sílaba va a la nota de su columna
+        if (ch.col && s.colMap && g.notes.every(function (x) { return s.colMap[x.ev.line]; })) {
+          var cs = ch.col, notesC = g.notes.map(function (x) { var mp = s.colMap[x.ev.line]; return { x: x, oc: mp[x.ev.col - 1] || 0 }; });
+          var from = 0, placed = 0;
+          cs.cols.forEach(function (sc0, si) {
+            var best = -1, bd = 1e9;
+            for (var q = from; q < notesC.length; q++) { var dd = Math.abs(notesC[q].oc - sc0); if (dd < bd) { bd = dd; best = q; } if (notesC[q].oc > sc0 + 2) break; }
+            if (best < 0 || bd > 3) return;
+            var sy0 = cs.syl[si], txt0 = cellsToText(cellsOf(sy0.text, mode), mode);
+            var isFirst = sy0.first, isLast = !sy0.hy;
+            notesC[best].x.ev.lyric = { text: txt0, syllabic: isFirst && isLast ? 'single' : isFirst ? 'begin' : isLast ? 'end' : 'middle', wordEnd: isLast, wordStart: isFirst };
+            from = best + 1; placed++;
+          });
+          // capitales: el texto de la línea ya decodificado da la palabra con su mayúscula
+          var words = ch.text.split(/[\s-]+/).filter(Boolean), wi = 0;
+          g.notes.forEach(function (x) { if (x.ev.lyric && words[wi] && words[wi].toLowerCase().replace(/[^a-zà-ÿ]/g, '') === x.ev.lyric.text.toLowerCase().replace(/[^a-zà-ÿ]/g, '')) { x.ev.lyric.text = words[wi].replace(/^[-]+/, ''); } if (x.ev.lyric) wi++; });
+          // nota sin sílaba después del final de una palabra: línea de prolongación
+          var lastL = null;
+          g.notes.forEach(function (x) { if (x.ev.lyric) lastL = x.ev.lyric; else if (lastL && lastL.wordEnd) lastL.extend = true; });
+          if (placed !== cs.cols.length) s.warnings.push({ line: ch.line, col: 1, msg: 'Letra: ' + (cs.cols.length - placed) + ' sílabas sin nota debajo en la línea ' + ch.line + '.' });
+          return;
+        }
         var syl = lyricSyllables(ch.text, lang);
         // notes that take a syllable
         var takers = [];
@@ -2437,8 +2560,10 @@ var B2M = (function () {
             var sumD = 0, cntD = 0;
             s.staves[nums[0]].measures.forEach(function (m) { if (m) m.voices.forEach(function (v) { v.forEach(function (e) { if (e.kind === 'note') { sumD += e.oct * 7 + e.step; cntD++; } }); }); });
             if (cntD && sumD / cntD < 26) cl = 'F';
+            // tenor: clave de sol octava baja
+            else if (/^tenor/i.test(labelName(s, nums[0]))) cl = 'G8';
           }
-          attrs.push(cl === 'F' ? '<clef><sign>F</sign><line>4</line></clef>' : s.guitar ? '<clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>' : '<clef><sign>G</sign><line>2</line></clef>');
+          attrs.push(cl === 'F' ? '<clef><sign>F</sign><line>4</line></clef>' : (s.guitar || cl === 'G8') ? '<clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>' : '<clef><sign>G</sign><line>2</line></clef>');
         }
       }
       if (attrs.length) X.push('      <attributes>' + attrs.join('') + '</attributes>');
