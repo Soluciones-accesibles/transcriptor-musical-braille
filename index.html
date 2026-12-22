@@ -772,6 +772,10 @@ var B2M = (function () {
     return out.replace(/\s+/g, ' ').trim();
   }
 
+  // digitación: «2», «2-1» (cambio de dedo) o «2/1» (alternativas) → MusicXML
+  function fingerXml(f) {
+    return String(f).split(/(?=[-\/])/).map(function (x) { return '<fingering' + (x[0] === '-' ? ' substitution="yes"' : x[0] === '/' ? ' alternate="yes"' : '') + '>' + x.replace(/^[-\/]/, '') + '</fingering>'; }).join('');
+  }
   // ---- textos dentro de la música (signo de palabra, puntos 345)
   // títulos de sección en su propio renglón: «Modo 2», «Trio», «Variación III»…
   var SECTION_RE = /^(?:(?:modo|var(?:iaci[oó]n|iation|iatie|iazione|\.)?|tema|theme|parte|secci[oó]n|estrofa|copla|movimiento|minuet[to]*|minu[eé]|menuet[to]*|gavot[ta]+e?|bourr[eé]e|vals|danza|estudio|preludio)\s+(?:n[.º°]*\s*)?(?:\d{1,3}|[ivxlc]{1,6}|primer[oa]|segund[oa]|tercer[oa])\.?|tr[ií]o|tema|theme|estribillo|minuet[to]*|menuet[to]*|finale|double|maggiore|minore|mineur|majeur)\.?$/i;
@@ -1971,7 +1975,15 @@ var B2M = (function () {
             if (e === 40 && e1 === 9) { note.tie = true; note.chord.forEach(function (x) { x.tie = true; }); p += 2; continue; }
             if (e === 35 && e1 === 7) { note.fermata = true; p += 2; continue; }
             if (e === 9) { note.slur = true; p++; if (p < end && cells[p].d === 9) p++; continue; }
-            if (FINGERS.hasOwnProperty(e)) { target.finger = opts.guitar ? GUITAR_LH[e] : FINGERS[e]; p++; continue; }
+            if (FINGERS.hasOwnProperty(e)) {
+              var fgv = function (x) { return opts.guitar ? GUITAR_LH[x] : FINGERS[x]; };
+              // dos dedos seguidos en la misma nota: digitaciones alternativas (Manual Internacional 8-4)
+              target.finger = target.finger != null && !opts.guitar && /^\d$/.test(target.finger) && p > 0 && FINGERS.hasOwnProperty(cells[p - 1].d) ? target.finger + '/' + fgv(e) : fgv(e);
+              p++;
+              // dedo, puntos 1 4, dedo: cambio de dedo sobre la nota (8-2)
+              while (p + 1 < end && cells[p].d === 9 && FINGERS.hasOwnProperty(cells[p + 1].d)) { target.finger += '-' + fgv(cells[p + 1].d); p += 2; }
+              continue;
+            }
             if (opts.guitar && e === SHARP && STRING_NUM.hasOwnProperty(e1)) { target.string = STRING_NUM[e1]; p += 2; continue; }
             if (e === 48 && e1 === 6 && p + 2 < end && RH_FING.hasOwnProperty(cells[p + 2].d)) { target.rh = RH_FING[cells[p + 2].d]; p += 3; continue; }
             var tt = p, iacc = [];
@@ -2823,7 +2835,7 @@ var B2M = (function () {
                   if (ev.phraseEnd) notations.push('<slur type="stop" number="2"/>');
                 }
                 var tech = '';
-                if (pt.finger != null) tech += '<fingering>' + pt.finger + '</fingering>';
+                if (pt.finger != null) tech += fingerXml(pt.finger);
                 if (pi === 0 && ev.rh) tech += '<pluck>' + ev.rh + '</pluck>';
                 if (pi === 0 && ev.string) tech += '<string>' + ev.string + '</string>';
                 if (pi > 0 && pt.string) tech += '<string>' + pt.string + '</string>';
@@ -2837,7 +2849,7 @@ var B2M = (function () {
                 else { var pe = { t: absTick + used, d: dur, midi: midi, m: i + 1, pn: part.name, pi: pIdx, line: ev.line, col: ev.col }; play.push(pe); lastPlay[tieK] = pe; }
                 var accName = alter === 1 ? ' sostenido' : alter === -1 ? ' bemol' : alter === 2 ? ' doble sostenido' : alter === -2 ? ' doble bemol' : (pt.acc === 'natural' ? ' becuadro' : '');
                 var extras = [];
-                if (pt.finger != null) extras.push(pt.finger === 0 ? 'cuerda al aire' : 'dedo ' + pt.finger);
+                if (pt.finger != null) extras.push(pt.finger === 0 ? 'cuerda al aire' : /-/.test(pt.finger) ? 'cambio de dedo ' + String(pt.finger).replace(/-/g, ' a ') : /\//.test(pt.finger) ? 'dedo ' + String(pt.finger).replace(/\//g, ' o ') : 'dedo ' + pt.finger);
                 if (pi === 0 && ev.string) extras.push('cuerda ' + ev.string);
                 if (pi > 0 && pt.string) extras.push('cuerda ' + pt.string);
                 if (pi === 0 && ev.rh) extras.push(ev.rh);
@@ -2894,7 +2906,7 @@ var B2M = (function () {
   Object.keys(ES_TABLE).forEach(function (ch) { if (/[^\x20-\x7e]/.test(ch)) return; if (!ES_BY_DOTS.hasOwnProperty(ES_TABLE[ch]) || /[a-z]/.test(ch)) ES_BY_DOTS[ES_TABLE[ch]] = ch; });
   function esChar(d) { return ES_BY_DOTS[d]; }
   function lyricSplit(text, mode) { return lyricSyllables(text, lyricLang(text, mode || 'es')); }
-  return { SECTION_RE: SECTION_RE, lyricSplit: lyricSplit, parse: parse, partsText: partsText, buildXML: buildXML, toUnicode: toUnicode, fromUnicode: fromUnicode, detectMode: detectMode, NABCC: NABCC, esChar: esChar, toText: function (line, mode) { return cellsToText(cellsOf(line, mode), mode); }, cells: function (line, mode) { return cellsOf(line, mode).map(function (c) { return c.d === null ? -1 : c.d; }); } };
+  return { SECTION_RE: SECTION_RE, fingerXml: fingerXml, lyricSplit: lyricSplit, parse: parse, partsText: partsText, buildXML: buildXML, toUnicode: toUnicode, fromUnicode: fromUnicode, detectMode: detectMode, NABCC: NABCC, esChar: esChar, toText: function (line, mode) { return cellsToText(cellsOf(line, mode), mode); }, cells: function (line, mode) { return cellsOf(line, mode).map(function (c) { return c.d === null ? -1 : c.d; }); } };
 })();
 
 
@@ -3149,7 +3161,7 @@ var M2B = (function () {
           }
           if (isChord && lastNote && !rest && pitch) {
             lastNote.pitches.push(pitch);
-            notations.forEach(function (nt) { kids(nt, 'technical').forEach(function (te2) { kids(te2, 'fingering').forEach(function (fg) { pitch.finger = fg.text.trim(); }); }); });
+            notations.forEach(function (nt) { kids(nt, 'technical').forEach(function (te2) { addFingers(pitch, te2); }); });
             return;
           }
           var ev = {
@@ -3165,7 +3177,7 @@ var M2B = (function () {
             kids(nt, 'articulations').forEach(function (a) { a.children.forEach(function (x) { ev.artic.push(x.name); }); });
             kids(nt, 'ornaments').forEach(function (o) { o.children.forEach(function (x) { if (x.name !== 'accidental-mark') ev.orn = ev.orn || x.name; }); });
             kids(nt, 'technical').forEach(function (te2) {
-              kids(te2, 'fingering').forEach(function (fg) { if (pitch) pitch.finger = fg.text.trim(); });
+              if (pitch) addFingers(pitch, te2);
               kids(te2, 'pluck').forEach(function (fg) { if (pitch) pitch.pluck = fg.text.trim(); });
               if (!kid(te2, 'fret')) kids(te2, 'string').forEach(function (fg) { if (pitch) pitch.string = fg.text.trim(); }); // con traste es tablatura, no un número de cuerda
             });
@@ -3272,6 +3284,21 @@ var M2B = (function () {
 
   // ---------- textos dentro de la música ----------
   var SECTION_RE = B2M.SECTION_RE;
+  // ---------- digitación: «2», cambio de dedo «2-1», alternativas «2/1» ----------
+  function addFingers(pitch, tech) {
+    kids(tech, 'fingering').forEach(function (fg) {
+      var t = fg.text.trim().replace(/\s+/g, ''), m = /^([0-5])[-–—‿_~]([0-5])$/.exec(t), a = /^([0-5])(?:[\/,|]([0-5])|\(([0-5])\))$/.exec(t);
+      t = m ? m[1] + '-' + m[2] : a ? a[1] + '/' + (a[2] || a[3]) : t;
+      if (!pitch.finger || !/^[0-5]$/.test(t)) { pitch.finger = t; return; }
+      if (fg.attrs.substitution === 'yes') pitch.finger += '-' + t; else if (fg.attrs.alternate === 'yes') pitch.finger += '/' + t; else pitch.finger = t;
+    });
+  }
+  function fingerCells(f) {
+    if (FINGER[f]) return [FINGER[f]];
+    if (!/^[1-5](?:[-\/][1-5])+$/.test(f || '')) return [];
+    var c = []; String(f).split(/(?=[-\/])/).forEach(function (x) { if (x[0] === '-') c.push(D('14')); c.push(FINGER[x.replace(/^[-\/]/, '')]); });
+    return c;
+  }
   // ¿este texto de la tinta va en braille? (no las posiciones de cejilla «VII», ni letras o números sueltos)
   function musicText(t) {
     t = String(t || '').replace(/\s+/g, ' ').trim();
@@ -3423,7 +3450,7 @@ var M2B = (function () {
         var vt = eighthForm.indexOf(ev) >= 0 ? 'eighth' : ev.type; // agrupación: las demás notas del grupo en forma de corchea
         c.push(STEP_DOTS[main.step] | (VAL_ADD[vt] != null ? VAL_ADD[vt] : VAL_ADD.quarter));
         for (var dd = 0; dd < ev.dots; dd++) c.push(DOT);
-        if (main.finger && FINGER[main.finger]) c.push(FINGER[main.finger]);
+        c = c.concat(fingerCells(main.finger));
         // ligadura de una sola nota del acorde: el signo va detrás de esa nota o de su intervalo (no al final del acorde)
         var tiedAll = ev.pitches.length > 1 && ev.pitches.every(function (p) { return p.tieStart; });
         var tieEach = ev.pitches.length > 1 && !tiedAll && ev.pitches.some(function (p) { return p.tieStart; });
@@ -3437,7 +3464,7 @@ var M2B = (function () {
           var iv = dist === 0 ? 8 : (dist % 7 === 0 ? 8 : dist % 7 + 1);
           if (rhCell(p.pluck)) marks.push({ at: c.length, l: rhCell(p.pluck) });
           c.push(INTERVAL[iv]);
-          if (p.finger && FINGER[p.finger]) c.push(FINGER[p.finger]);
+          c = c.concat(fingerCells(p.finger));
           if (tieEach && p.tieStart) c.push(D('4'), D('14'));
         }
         if (ev.fermata) c.push(D('126'), D('123'));
@@ -4402,12 +4429,12 @@ var LY = (function () {
     else if (ev.pitches.length === 1) s = pitchLy(W, ev.pitches[0]);
     else {
       var first = diat(ev.pitches[0]);
-      s = '<' + ev.pitches.map(function (p) { return pitchLy(W, p) + (!allTied && p.tieStart ? '~' : '') + (p.finger && /^\d$/.test(p.finger) ? '-' + p.finger : ''); }).join(' ') + '>';
+      s = '<' + ev.pitches.map(function (p) { return pitchLy(W, p) + (!allTied && p.tieStart ? '~' : '') + (/^\d(?:$|[-\/])/.test(p.finger || '') ? '-' + p.finger[0] : ''); }).join(' ') + '>';
       W.prev = first;
     }
     var d = ev.type && TYPE_LY[ev.type] ? TYPE_LY[ev.type] + (ev.dots ? new Array(ev.dots + 1).join('.') : '') : durFromQ(ev.q || 1);
     if (d !== W.dur || ev.grace) { s += d; if (!ev.grace) W.dur = d; else W.dur = d; }
-    if (ev.kind === 'note' && ev.pitches.length === 1 && ev.pitches[0].finger && /^\d$/.test(ev.pitches[0].finger)) s += '-' + ev.pitches[0].finger;
+    if (ev.kind === 'note' && ev.pitches.length === 1 && /^\d(?:$|[-\/])/.test(ev.pitches[0].finger || '')) s += '-' + ev.pitches[0].finger[0];
     if (allTied) s += '~';
     (ev.artic || []).forEach(function (a) { if (ART_LY[a]) s += ART_LY[a]; });
     if (ev.orn && ORN_LY[ev.orn]) s += ORN_LY[ev.orn];
@@ -6867,6 +6894,7 @@ var MSCZ = (function () {
                   var tech = '';
                   pt.fingers.forEach(function (f) {
                     if (/^(ch|[pimacx])$/.test(f)) tech += '<pluck>' + esc(f) + '</pluck>';
+                    else if (/^[0-5]\s*[-–\/]\s*[0-5]$/.test(f)) tech += B2M.fingerXml(f.replace(/\s+/g, '').replace('–', '-'));
                     else if (/^\d$/.test(f) || /^\d$/.test(f.replace(/\D/g, ''))) tech += '<fingering>' + esc(f) + '</fingering>';
                   });
                   (pt.strings || []).forEach(function (sn) { tech += '<string>' + esc(sn) + '</string>'; });
@@ -7736,7 +7764,10 @@ var PLY = (function () {
       if (alter !== now) { r.acc = ACCN[alter]; S.acc[p] = alter; }
       return r;
     }
-    function finger(s) { if (!s || s === '0') return null; var f = cells(s).split('').map(function (c) { return FING[c]; }).filter(Boolean); if (f.length > 1) warn('fing', 'Digitaciones dobles (' + f.join('-') + '): se escribió solo la primera.'); return f.length ? f[0] : null; }
+    function finger(s) { if (!s || s === '0') return null; var f = cells(s).split('').map(function (c) { return FING[c]; }).filter(Boolean); if (f.length < 2) return f[0] || null;
+      var alt = cells(s).split('').every(function (c) { return FING[c]; }), t = f.join(alt ? '/' : '-');
+      if (!alt && !/⠉/.test(cells(s))) warn('fing', 'Digitación «' + t + '»: se tomó como cambio de dedo sobre la nota; conviene comprobarla.');
+      return t; }
     function dur(d, dots) {
       d = +d; dots = +dots || 0;
       if (!TYPES[d]) { if (d % 3 === 0 && TYPES[d / 3 * 2]) { d = d / 3 * 2; dots = 1; } else { warn('dur', 'Una duración desconocida (' + d + ') se tomó como negra.'); d = 256; } }
@@ -7940,7 +7971,7 @@ var PLY = (function () {
                   });
                   if (e.artic.length) n += '<articulations>' + e.artic.map(function (q) { return '<' + q + '/>'; }).join('') + '</articulations>';
                 }
-                if (p.fing) n += '<technical><fingering>' + p.fing + '</fingering></technical>';
+                if (p.fing) n += '<technical>' + B2M.fingerXml(p.fing) + '</technical>';
                 x.push('      <note>' + (ci ? '<chord/>' : '') + '<pitch><step>' + p.step + '</step>' + (p.alter ? '<alter>' + p.alter + '</alter>' : '') + '<octave>' + p.oct + '</octave></pitch><duration>' + e.ticks + '</duration>' +
                   (p.tieStop ? '<tie type="stop"/>' : '') + (p.tieStart ? '<tie type="start"/>' : '') + vn + '<type>' + e.type + '</type>' + '<dot/>'.repeat(e.dots) + (p.acc ? '<accidental>' + p.acc + '</accidental>' : '') + tag + (n ? '<notations>' + n + '</notations>' : '') + '</note>');
               });
