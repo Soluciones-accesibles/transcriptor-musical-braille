@@ -1218,6 +1218,17 @@ var B2M = (function () {
       if (l.kind === 'sig' || l.hand) break;
       l.kind = 'text';
     }
+    // Portada de un .brf: las líneas con sangría que están antes de la primera armadura son texto
+    // (p. ej. las fechas del compositor, «(1860 - 1909)»), no una pieza aparte
+    if (mode === 'ascii' && !opts.bookMode) {
+      var cover = [];
+      for (var h0 = 0; h0 < lines.length; h0++) {
+        if (lines[h0].kind === 'sig') { cover.forEach(function (L0) { L0.kind = 'text'; }); break; }
+        if (lines[h0].kind !== 'music') continue;
+        if (lines[h0].hand || !/^ {3}/.test(lines[h0].raw)) break;
+        cover.push(lines[h0]);
+      }
+    }
     function startsPiece(idx) {
       if (mode !== 'ascii') return true;
       for (var q = idx + 1; q < lines.length && q < idx + 14; q++) {
@@ -1423,7 +1434,12 @@ var B2M = (function () {
         while (j < n && UPPER_DIGIT.hasOwnProperty(cells[j].d)) { num += UPPER_DIGIT[cells[j].d]; j++; }
         var nx = cells[j] ? cells[j].d : null;
         var isSig = !lower && (LOWER_DIGIT.hasOwnProperty(nx) || nx === SHARP || nx === FLAT);
-        if (num && !isSig) { pendingNumber = parseInt(num, 10); i = j; while (i < n && cells[i].d === 0) i++; }
+        if (num && !isSig) {
+          pendingNumber = parseInt(num, 10); i = j;
+          // «17'» al margen: la línea continúa el compás 17, dividido en la línea anterior
+          if (nx === DOT && (j + 1 >= n || cells[j + 1].d === 0)) { i = j + 1; if (cur.cur) { continued = true; pendingNumber = null; } }
+          while (i < n && cells[i].d === 0) i++;
+        }
       }
       var partSign = false;
       if (!opts.guitar && cells[i] && (cells[i].d === 40 || cells[i].d === 56 || (cells[i].d === 16 && opts.marginNums)) && cells[i + 1] && cells[i + 1].d === HAND) {
@@ -1563,7 +1579,9 @@ var B2M = (function () {
           i += dbl ? 5 : 3; continue;
         }
         if (d === 16 && d1 === 56 && LOWER_DIGIT.hasOwnProperty(d2) && cells[i + 3] && (cells[i + 3].d === DOT || cells[i + 3].d === 56)) { i++; continue; }
-        if (d === 6 && d1 === 6 && !opts.guitar) { cur.tupDoubled = 3; i += 2; continue; }
+        // 5,23 al final del compás (antes de un espacio): no es un tresillo
+        if (mode0 === 'ascii' && opts.guitar && d === 16 && d1 === 6 && (d2 === null || d2 === 0)) { i += 2; continue; }
+        if (d === 6 && d1 === 6) { cur.tupDoubled = 3; i += 2; continue; }
         if (d === 6 && cur.tupDoubled) { cur.tupDoubled = 0; triplet = 3; tupN = 3; i++; continue; }
         if ((d === 40 || d === 56) && d1 === 9 && (d2 === null || d2 === 0) && (i === 0 || cells[i - 1].d === 0 || cells[i - 1].d === null || cells[i - 1].d === SHARP || cells[i - 1].d === FLAT || cells[i - 1].d === NATURAL || cells[i - 1].d === DOT || (cells[i - 1].d === HAND && i >= 2 && (cells[i - 2].d === 40 || cells[i - 2].d === 56 || cells[i - 2].d === 16)))) {
           timeAt[sigIndex(cur)] = d === 40 ? { beats: 4, type: 4, symbol: 'common' } : { beats: 2, type: 2, symbol: 'cut' };
