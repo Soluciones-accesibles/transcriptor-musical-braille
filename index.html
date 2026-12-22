@@ -1283,7 +1283,20 @@ var B2M = (function () {
         if (mode === 'es' && !pg) { var ns = 0; (p.lines || []).forEach(function (l) { if (l.kind !== 'music') return; var cs = l.cells.map(function (c) { return c.d; }); for (var q = 0; q + 1 < cs.length; q++) if (cs[q] === 41 && STRING_NUM.hasOwnProperty(cs[q + 1])) ns++; }); pg = ns >= 2; }
         if (!pg) po = Object.assign({}, popts, { guitar: false });
       }
-      return parsePiece(p, po);
+      // parte sola, sin signos de mano, de registro grave (clave de fa: violonchelo, fagot, contrabajo…): sus intervalos se leen hacia arriba
+      var autoIv = !po.guitar && (!po.intervals || po.intervals === 'auto') && !(p.lines || []).some(function (l) { return l.hand || l.label; });
+      var p2 = autoIv ? clone(p) : null, res = parsePiece(p, po);
+      if (autoIv) {
+        var ks = Object.keys(res.staves || {}), sumL = 0, nL = 0, chords = false;
+        if (ks.length === 1 && +ks[0] === 1) {
+          res.staves[ks[0]].measures.forEach(function (m) { if (m) m.voices.forEach(function (v) { v.forEach(function (e) { if (e.kind === 'note') { sumL += e.oct * 7 + e.step; nL++; if (e.chord && e.chord.length) chords = true; } }); }); });
+          if (nL && sumL / nL < 24) { // promedio más grave que fa3
+            if (chords) res = parsePiece(p2, Object.assign({}, po, { intervals: 'up' }));
+            if (res.clefAt && !res.clefAt[ks[0]]) res.clefAt[ks[0]] = 'F';
+          }
+        }
+      }
+      return res;
     }).filter(function (p) { return p.measureCount > 0; });
     if (firstMetro && out[0] && !out[0].tempo) out[0].tempo = firstMetro;
     // la digitación de la mano derecha va a la nota de arriba (la línea de música anterior, en la misma columna)
