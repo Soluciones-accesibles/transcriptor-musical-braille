@@ -6,6 +6,8 @@ Abre también los archivos .bmml de BME2 (Braille Music Editor 2): toma las nota
 
 Abre asimismo los archivos .ply del BME original (Braille Music Editor 1): notas, acordes, silencios, ligaduras, digitación, matices, picados y encabezado. El compás se deduce de la duración de los compases.
 
+Los textos de la partitura van en el braille: dentro de la música, con el signo de palabra (Manual Internacional 10-1 a 10-9, o BANA en los .brf); los títulos de sección («Modo 2», «Trio»), centrados en su propio renglón. Al abrir un archivo braille también se leen.
+
 Exporta también la partitura en tinta a PDF (A4), lista para presentar trabajos (necesita conexión a internet).
 
 También trabaja con LilyPond:
