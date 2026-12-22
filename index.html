@@ -1133,6 +1133,14 @@ var B2M = (function () {
         if (/^(\S)\1{4,}$/.test(tr2)) { esFoot = true; lines.push({ no: k + 1, raw: r, cells: [], kind: 'skip' }); return; }
         if (!tr2 || handStart) esFoot = false;
         if (esFoot) { lines.push({ no: k + 1, raw: r, cells: [], kind: 'skip' }); return; }
+        // la línea anterior termina con el guion musical (⠐): esta sigue el mismo compás. Unas corcheas solas («⠨⠙⠊⠚⠛»)
+        // tienen la forma de una palabra con mayúscula y no deben tomarse por letra
+        if (/^\{[d-j]+$/.test(tr2) || (guitar && /^\{[a-z]+$/.test(tr2))) {
+          var pl = null;
+          for (var ph = lines.length - 1; ph >= 0; ph--) { if (/^(skip|page)$/.test(lines[ph].kind)) continue; pl = lines[ph]; break; }
+          var pc = pl && pl.kind === 'music' ? pl.cells : [];
+          if (pc.length > 1 && pc[pc.length - 1].d === 16 && pc[pc.length - 2].d) handStart = true;
+        }
         // lyrics: the line after a measure number written alone, and its runover lines
         if (tr2 && !handStart) {
           var lastL = null;
@@ -2148,7 +2156,10 @@ var B2M = (function () {
           }
           if (target && v.some(function (e) { return e.graceMaybe; })) {
             var hc = { beat: beat, warnings: [], edge: false, n: 0, label: '' }; resolveVoice(v.map(clone), target, hc);
-            if (!hc.strict) {
+            // dos o más notas seguidas, cada una con ⠐⠢, son adornos aunque también cupieran en el compás como semicorcheas
+            var nts = v.filter(function (e) { return e.kind === 'note'; });
+            var run2 = nts.some(function (e, k) { return e.graceMaybe && nts[k + 1] && nts[k + 1].graceMaybe; });
+            if (!hc.strict || run2) {
               var hg = v.map(function (e) { var c = clone(e); if (c.graceMaybe) c.grace = 'short'; return c; }), hc2 = { beat: beat, warnings: [], edge: false, n: 0, label: '' };
               resolveVoice(hg, target, hc2);
               if (hc2.strict) v.forEach(function (e) { if (e.graceMaybe) e.grace = 'short'; });
@@ -3247,6 +3258,8 @@ var M2B = (function () {
         else if (ev.orn === 'turn') c.push(D('6'), D('256'));
         // written note: top of the chord going down, bottom going up
         var ps = ev.pitches.slice().sort(function (a, b) { return diat(a) - diat(b) || a.alter - b.alter; });
+        // la misma nota escrita dos veces en un acorde: una sola (dos intervalos iguales seguidos serían un intervalo duplicado)
+        ps = ps.filter(function (p, k) { var q = ps[k - 1]; if (!q || diat(q) !== diat(p) || q.alter !== p.alter) return true; if (p.tieStart) q.tieStart = true; if (!q.finger && p.finger) q.finger = p.finger; return false; });
         if (ctx.down) ps.reverse();
         var main = ps[0];
         // número de cuerda (en tinta, en un círculo): puntos 146 y la cifra, delante de la nota (Manual Internacional, Tabla 17 A)
@@ -3721,9 +3734,10 @@ var M2B = (function () {
       var per = [];
       sc.parts.forEach(function (p) { p.measures.forEach(function (m, mi) {
         per[mi] = per[mi] || [];
-        m.events.forEach(function (e) { if (e.kind !== 'note' || e.grace) return; e.pitches.forEach(function (q) {
+        m.events.forEach(function (e) { if (e.kind !== 'note' || e.grace) return; var own = {}; e.pitches.forEach(function (q) {
           if (q.tieStop) return;
           var k = Math.round(e.onset / m.divisions * 48) + ':' + pitchKey(q.step, q.alter, q.oct);
+          if (own[k]) return; own[k] = 1; // repetida dentro del mismo acorde: cuenta una
           if (q.unpitched && per[mi].indexOf(k) >= 0) return; // percusión: el mismo golpe escrito dos veces cuenta una
           per[mi].push(k);
         }); });
