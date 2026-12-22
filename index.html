@@ -866,13 +866,13 @@ var B2M = (function () {
       var musicLike = 0, marginLike = 0, strings = (text.match(/%[ABL1K2]/gi) || []).length;
       rawLines.forEach(function (r) { if (/^ {0,2}[A-Ja-j]{1,3} {1,2}\S/.test(r)) marginLike++; if (/^\S/.test(r) && !/,[A-Za-z]/.test(r)) musicLike++; });
       marginNums = marginNums || (marginLike >= 12 && marginLike >= musicLike * 0.4);
-      var pimaLine = rawLines.some(function (r, k) { return k > 0 && /^\s*[pimacx]+(?:\s+[pimacx]+)+\s*$/i.test(r); });
+      var pimaLine = rawLines.some(function (r, k) { return k > 0 && /^(?!\s*m(?:\s+m)*\s*$)\s*[pimacx]+(?:\s+[pimacx]+)+\s*$/i.test(r); });
       guitar = (strings >= 2 || pimaLine || /GUITAR|CEJ(?:A|ILLA)|>\/''|>#''|>-''/i.test(text)) && !/[{_]\|/.test(text);
     } else if (mode === 'es') {
       // Manual Internacional: números de cuerda (146 y una cifra que no es nota) o una línea de digitación p i m a
       var cs = cellsOf(text.replace(/\n/g, ' '), mode).map(function (c) { return c.d; }), nStr = 0;
       for (var q = 0; q + 1 < cs.length; q++) if (cs[q] === 41 && STRING_NUM.hasOwnProperty(cs[q + 1])) nStr++;
-      guitar = nStr >= 2 || /guitarra/i.test(text) || rawLines.some(function (r, k) { return k > 0 && /^\s*[pimacx]+(?:\s+[pimacx]+)+\s*$/i.test(r); });
+      guitar = nStr >= 2 || /guitarra/i.test(text) || rawLines.some(function (r, k) { return k > 0 && /^(?!\s*m(?:\s+m)*\s*$)\s*[pimacx]+(?:\s+[pimacx]+)+\s*$/i.test(r); });
     }
     opts = Object.assign({}, opts, { guitar: opts.guitar != null ? opts.guitar : guitar, guitarAuto: opts.guitar == null, marginNums: marginNums });
     var SIG_TOKEN = /^(?:#[A-Ja-j]+[%<]|[%<*]+)?(?:#[A-Ja-j]+[1-90]+|[._]C)$|^(?:#[A-Ja-j]+[%<]|[%<]+)$/;
@@ -1039,7 +1039,7 @@ var B2M = (function () {
       }
       if (skipLine[k] || legendLine[k]) { lines.push({ no: k + 1, raw: r, cells: [], kind: 'skip' }); return; }
       // digitación de la mano derecha (p i m a) en la línea de abajo, cada letra debajo de su nota (Manual Internacional 8-10)
-      if (mode !== 'unicode' && /^\s*[pimacx]+(?:\s+[pimacx]+)*$/i.test(r) && k > 0) {
+      if (mode !== 'unicode' && /^(?!\s*m(?:\s+m)*\s*$)\s*[pimacx]+(?:\s+[pimacx]+)*$/i.test(r) && k > 0) {
         var lastMus = lines.length && lines[lines.length - 1];
         var up = (rawLines[k - 1] || '').replace(/\s+$/, '');
         var aligned = lastMus && lastMus.kind === 'music' && lastMus.no === k && r.split('').every(function (ch, ci) { return /\s/.test(ch) || (up.charAt(ci) && !/\s/.test(up.charAt(ci))); });
@@ -1205,12 +1205,21 @@ var B2M = (function () {
       if (mode === 'es' && esMarker) o.marker = esMarker;
       lines.push(o);
     });
+    // renglón que solo puede ser música: tres o más notas con su signo de octava delante, y casi nada separado por espacios
+    function clearlyMusic(cs) {
+      var OCTS = { 8: 1, 24: 1, 56: 1, 16: 1, 40: 1, 48: 1, 32: 1 }, n8 = 0, sp = 0;
+      for (var q = 0; q + 1 < cs.length; q++) { if (OCTS[cs[q].d] && isNoteCell(cs[q + 1].d) && (cs[q + 1].d & 32 || cs[q + 1].d & 4)) n8++; if (cs[q].d === 0 && q && cs[q - 1].d) sp++; }
+      return n8 >= 3 && n8 > sp;
+    }
     // Text before each signature line (titles of each piece)
     lines.forEach(function (l, idx) {
       if (l.kind !== 'sig' || l.keyOnly) return; // a key change in the middle has no title before it
       var k = idx - 1, taken = 0;
       // the double bar that ends the previous part (126 13) stops the title: a vocal part without hand signs is not swallowed as text
       var endsPiece = endsPieceLine;
+      // cambio de compás (o de armadura) en su propio renglón a mitad de la obra: el renglón anterior es música que sigue, no un título
+      while (k >= 0 && (lines[k].kind === 'blank' || lines[k].kind === 'page' || lines[k].kind === 'skip')) k--;
+      if (mode !== 'ascii' && k >= 0 && lines[k].kind === 'music' && clearlyMusic(lines[k].cells) && !endsPiece(lines[k].cells)) { l.keyOnly = true; return; }
       while (k >= 0 && taken < 8) {
         var m = lines[k];
         if (m.kind === 'blank' || m.kind === 'page') { k--; continue; }
@@ -2084,6 +2093,17 @@ var B2M = (function () {
     }
     ctx.strict = !!best;
     var pick = best || run(true);
+    // compás incompleto cuya lectura con valores grandes se dispara (semicorcheas tomadas por redondas): se busca un mismo tamaño
+    // para todas las figuras de cada clase que quepa en el compás y lo llene lo más posible
+    if (!pick && !evs.some(function (e) { return e.forced || e.fixType || e.srcUid || e.measureRest; })) {
+      var alt = null;
+      for (var mk = 0; mk < 16; mk++) {
+        var pth = evs.map(function (e) { return (mk >> e.cls) & 1 ? SMALL[e.cls] : BIG[e.cls]; });
+        var sm = evs.reduce(function (t0, e, q) { return t0 + eventTicks(e, pth[q]); }, 0);
+        if (sm <= target + 0.5 && (!alt || sm > alt.sum + 0.5)) alt = { path: pth, sum: sm };
+      }
+      if (alt) pick = alt;
+    }
     if (pick) evs.forEach(function (e, idx) { e.type = pick.path[idx]; e.ticks = eventTicks(e, e.type); });
     var total = evs.reduce(function (s, e) { return s + e.ticks; }, 0);
     if (!best && (!ctx.edge || total > target + 0.01)) {
