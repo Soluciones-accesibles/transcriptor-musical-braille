@@ -3719,7 +3719,7 @@ var M2B = (function () {
           var p = ps[k], dist = Math.abs(diat(p) - diat(main));
           var ac2 = accFor(p, state, ctx.fifths);
           if (ac2) c = c.concat(ACC[ac2]);
-          if (dist > 7 || dist === 0 || diat(p) === diat(ps[k - 1])) c = c.concat(octCells(p.oct));
+          if (dist > 7 || dist === 0 || diat(p) === diat(ps[k - 1]) || (k > 1 && dist === 7 && diat(ps[k - 1]) === diat(main))) c = c.concat(octCells(p.oct));
           var iv = dist === 0 ? 8 : (dist % 7 === 0 ? 8 : dist % 7 + 1);
           if (rhCell(p.pluck)) marks.push({ at: c.length, l: rhCell(p.pluck) });
           c.push(INTERVAL[iv]);
