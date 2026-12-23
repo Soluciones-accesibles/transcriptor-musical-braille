@@ -537,7 +537,7 @@ table.keys td, table.keys th { padding: 6px 10px; border-bottom: 1px solid var(-
     <h4>De MusicXML a braille</h4>
     <ul class="reflist">
       <li>Notas, silencios, puntillos, signos de octava según la regla de intervalos, alteraciones (las de la armadura no se repiten), armadura e indicación de compás, y sus cambios en una línea propia.</li>
-      <li>Acordes en intervalos: hacia abajo en la mano derecha y la clave de sol, hacia arriba en la mano izquierda y la clave de fa, con signo de octava cuando el intervalo pasa de la octava.</li>
+      <li>Acordes en intervalos: hacia abajo en la mano derecha y la clave de sol, hacia arriba en la mano izquierda y la clave de fa, con signo de octava cuando el intervalo pasa de la octava. El unísono se escribe con el intervalo de octava y su signo de octava.</li>
       <li>Varias voces en un pentagrama con el signo de acorde de compás completo (puntos 126, 345).</li>
       <li>Ligaduras de unión y de expresión, tresillos y otros grupos irregulares, digitación (en guitarra, la de la mano derecha, p i m a, en la línea de abajo, cada letra justo debajo de su nota o intervalo, con los dos códigos), picado, acento, martellato, tenuto, calderón, trino, mordentes, grupetos, arpegio hacia arriba y hacia abajo, apoyaturas cortas y largas, matices y reguladores.</li>
       <li>Trémolos de repetición y de alternancia, respiración y cesura, glissando, arco arriba y abajo, armónicos y cuerda al aire, pedal del piano, segno y coda, según las tablas del Nuevo Manual Internacional. Si la partitura trae un signo que no se escribe, un aviso dice cuál es y en qué compases está.</li>
@@ -3692,8 +3692,9 @@ var M2B = (function () {
         if (ev.harm) c.push(D('16'), D('123')); // armónico artificial
         // written note: top of the chord going down, bottom going up
         var ps = ev.pitches.slice().sort(function (a, b) { return diat(a) - diat(b) || a.alter - b.alter; });
-        // la misma nota escrita dos veces en un acorde: una sola (dos intervalos iguales seguidos serían un intervalo duplicado)
-        ps = ps.filter(function (p, k) { var q = ps[k - 1]; if (!q || diat(q) !== diat(p) || q.alter !== p.alter) return true; if (p.tieStart) q.tieStart = true; if (!q.finger && p.finger) q.finger = p.finger; return false; });
+        // unísono (la misma nota con dos plicas o en dos cuerdas): intervalo de octava con el signo de octava de la nota (Tabla 5; BANA 9.1.1)
+        // tres veces o más la misma nota: se escribe una vez el unísono
+        ps = ps.filter(function (p, k) { var q = ps[k - 1], r = ps[k - 2]; if (!r || diat(q) !== diat(p) || diat(r) !== diat(p) || q.alter !== p.alter || r.alter !== p.alter) return true; if (p.tieStart) q.tieStart = true; return false; });
         if (ctx.down) ps.reverse();
         var main = ps[0];
         // número de cuerda (en tinta, en un círculo): puntos 146 y la cifra, delante de la nota (Manual Internacional, Tabla 17 A)
@@ -3718,7 +3719,7 @@ var M2B = (function () {
           var p = ps[k], dist = Math.abs(diat(p) - diat(main));
           var ac2 = accFor(p, state, ctx.fifths);
           if (ac2) c = c.concat(ACC[ac2]);
-          if (dist > 7 || (dist === 7 && false)) c = c.concat(octCells(p.oct));
+          if (dist > 7 || dist === 0 || diat(p) === diat(ps[k - 1])) c = c.concat(octCells(p.oct));
           var iv = dist === 0 ? 8 : (dist % 7 === 0 ? 8 : dist % 7 + 1);
           if (rhCell(p.pluck)) marks.push({ at: c.length, l: rhCell(p.pluck) });
           c.push(INTERVAL[iv]);
