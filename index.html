@@ -717,21 +717,28 @@ var B2M = (function () {
   // BANA Table 24: position signs after 345, barré prefixes, words after the word sign.
   var POS = { 28: 1, 12: 2, 44: 3, 60: 4, 20: 5, 52: 6 };
   var WORDS_RE = /^(rit|ritard|rall|dim|cresc|decresc|arm|harm|pizz|accel|poco|molto|tempo|dolce|espr|sempre|subito|piu|meno|smorz|morendo|calando|perdendosi|lento|vivo|tr|cres|al|a|e|il|con|senza|sim|ten|stacc|leg|marc|rf|rfz|fz|arco|vib|tamb|gliss|rasg|ppp|pp|p|mp|mf|f|ff|fff|sf|sfz|fp)$/;
+  var ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII'];
+  // posición o traste leídos en el braille → texto de la tinta («VII», «C VII» con cejilla, «½C VII» con media cejilla)
+  function posText(g) {
+    var r = g.pos === 0.5 ? '½' : ROMAN[g.pos] || '';
+    return (g.barreKind === 56 ? 'C ' : g.barreKind === 24 ? '½C ' : '') + r;
+  }
   function guitarSign(cells, i, end) {
     function d(k) { return k < end ? cells[k].d : null; }
-    var k = i, barre = false;
+    var k = i, barre = false, bk0 = 0;
     if (d(k) === HAND && (d(k + 1) === 12 || d(k + 1) === 60) && d(k + 2) === 7) return null; // clave de sol o de fa
-    if (d(k) === 56 || d(k) === 24 || d(k) === 8) { if (d(k + 1) === HAND || (d(k + 1) === 32 && d(k + 2) === HAND)) { barre = true; k++; } }
-    if (d(k) === 32 && d(k + 1) === HAND && d(k + 2) === 18) { k += 3; return { next: skipCont(k), pos: 7, barre: barre }; }
+    if (d(k) === 56 || d(k) === 24 || d(k) === 8) { if (d(k + 1) === HAND || (d(k + 1) === 32 && d(k + 2) === HAND)) { barre = true; bk0 = d(k); k++; } }
+    if (d(k) === 32 && d(k + 1) === HAND && d(k + 2) === 18) { k += 3; return { next: skipCont(k), pos: 7, barre: barre, barreKind: bk0, cont: d(k) === 4 && d(k + 1) === 4 }; }
     if (d(k) !== HAND) return null;
+    if (!barre) { var wg = wordAfterSign(cells, k, end); if (wg && (wg.text.length >= 3 || d(wg.next) === HAND)) return { next: wg.next, word: wg.text }; }
     k++;
-    if (d(k) === 4) { k++; return { next: k }; } // end of a line of continuation
+    if (d(k) === 4) { k++; return { next: k, endPos: true }; } // end of a line of continuation
     if (!barre && (d(k) === 9 || d(k) === 25) && !LETTER_BY_DOTS[d(k + 1)]) return { next: skipCont(k + 1) }; // hairpin cresc./dim. begins
     if (!barre && (d(k) === 18 || d(k) === 50)) return { next: k + 1 }; // hairpin ends
-    if (d(k) === 36 && POS.hasOwnProperty(d(k + 1)) && d(k + 1) !== 28) return { next: skipCont(k + 2), pos: 7 + POS[d(k + 1)] };
-    if (d(k) === 36) return { next: skipCont(k + 1), pos: 8 };
+    if (d(k) === 36 && POS.hasOwnProperty(d(k + 1)) && d(k + 1) !== 28) return { next: skipCont(k + 2), pos: 7 + POS[d(k + 1)], barreKind: bk0, cont: d(k + 2) === 4 && d(k + 3) === 4 };
+    if (d(k) === 36) return { next: skipCont(k + 1), pos: 8, barreKind: bk0, cont: d(k + 1) === 4 && d(k + 2) === 4 };
     if (d(k) === 28 && d(k + 1) === 12) return { next: skipCont(k + 2), pos: 0.5 };
-    if (POS.hasOwnProperty(d(k))) return { next: skipCont(k + 1), pos: POS[d(k)], barre: barre };
+    if (POS.hasOwnProperty(d(k))) return { next: skipCont(k + 1), pos: POS[d(k)], barre: barre, barreKind: bk0, cont: d(k + 1) === 4 && d(k + 2) === 4 };
     // word sign: dynamics and abbreviated words
     var w = '', q = k;
     while (q < end && LETTER_BY_DOTS[d(q)]) { w += LETTER_BY_DOTS[d(q)]; q++; }
@@ -928,6 +935,15 @@ var B2M = (function () {
       var cs = cellsOf(text.replace(/\n/g, ' '), mode).map(function (c) { return c.d; }), nStr = 0;
       for (var q = 0; q + 1 < cs.length; q++) if (cs[q] === 41 && STRING_NUM.hasOwnProperty(cs[q + 1])) nStr++;
       guitar = nStr >= 2 || /guitarra/i.test(text) || rawLines.some(function (r, k) { return k > 0 && /^(?!\s*m(?:\s+m)*\s*$)\s*[pimacx]+(?:\s+[pimacx]+)+\s*$/i.test(r); });
+      // dos o más signos de posición o traste y ningún signo de mano: guitarra
+      if (!guitar && mode === 'es') {
+        var nPos = 0, nHand = 0;
+        for (var q1 = 1; q1 + 2 < cs.length; q1++) {
+          if (cs[q1 - 1] === 40 && cs[q1] === 28) nHand++;
+          if (cs[q1] === 28 && [28, 40, 16].indexOf(cs[q1 - 1]) < 0 && (POS.hasOwnProperty(cs[q1 + 1]) || cs[q1 + 1] === 36) && [0, 5, 7].indexOf(cs[q1 + 2]) < 0) nPos++;
+        }
+        if (nPos >= 2 && !nHand) guitar = true;
+      }
     }
     opts = Object.assign({}, opts, { guitar: opts.guitar != null ? opts.guitar : guitar, guitarAuto: opts.guitar == null, marginNums: marginNums });
     var SIG_TOKEN = /^(?:#[A-Ja-j]+[%<]|[%<*]+)?(?:#[A-Ja-j]+[1-90]+|[._]C)$|^(?:#[A-Ja-j]+[%<]|[%<]+)$/;
@@ -1475,7 +1491,7 @@ var B2M = (function () {
       delete m.rpts;
     }
     function closeMeasure(st) {
-      if (st.pendWords && st.cur && !measureEmpty(st.cur)) { var pwE = st.pendWords; st.pendWords = null; push(st, { kind: 'dyn', words: true, text: pwE.join(' '), line: st.cur.line }, st.cur.line); }
+      if (st.pendWords && st.cur && !measureEmpty(st.cur)) flushWords(st, st.cur.line);
       expandRepeats(st.cur);
       if (st.cur && measureEmpty(st.cur) && !st.cur.barRight && !st.cur.barLeft) { if (st.cur.ending) st.pendingEnding = st.cur.ending; st.measures[st.cur.index] = undefined; st.next = st.cur.index; }
       st.cur = null; st.cross = null;
@@ -1497,9 +1513,24 @@ var B2M = (function () {
       st.next = idx;
     }
     // textos: esperan a la nota o el silencio siguiente
+    function flushWords(st, ln) {
+      var pw = st.pendWords, run = []; st.pendWords = null;
+      function out() { if (run.length) push(st, { kind: 'dyn', words: true, text: run.join(' '), line: ln }, ln); run = []; }
+      pw.forEach(function (w) {
+        if (typeof w === 'string') { run.push(w); return; }
+        out(); if (st.posOpen) push(st, { kind: 'dyn', words: true, text: '', bracket: 'stop', line: ln }, ln);
+        st.posOpen = !!w.cont; push(st, { kind: 'dyn', words: true, text: w.pos, bracket: w.cont ? 'start' : null, line: ln }, ln);
+      });
+      out();
+    }
+    // signos de posición o traste y de cejilla, y el final de su línea
+    function readPos(g) {
+      if (g.pos) addWords(cur, { pos: posText(g), cont: g.cont });
+      else if (g.endPos && cur.posOpen && cur.cur) { cur.posOpen = false; push(cur, { kind: 'dyn', words: true, text: '', bracket: 'stop', line: cur.cur.line }, cur.cur.line); }
+    }
     function addWords(st, t) { (st.pendWords = st.pendWords || []).push(t); }
     function push(st, ev, line) {
-      if (st.pendWords && (ev.kind === 'note' || ev.kind === 'rest')) { var pw = st.pendWords; st.pendWords = null; push(st, { kind: 'dyn', words: true, text: pw.join(' '), line: line }, line); }
+      if (st.pendWords && (ev.kind === 'note' || ev.kind === 'rest')) flushWords(st, line);
       ev.uid = ++uidSeq;
       if (pendingLyric && !pendingLyric.used && ev.kind === 'note' && !ev.grace) { ev.lyrChunk = lyricChunks.indexOf(pendingLyric); pendingLyric.used = true; pendingLyric.staff = st.n; }
       var m = openMeasure(st, line);
@@ -1599,6 +1630,7 @@ var B2M = (function () {
           var gs = guitarSign(cells, i, end);
           if (gs) {
             if (gs.word) addWords(cur, gs.word);
+            readPos(gs);
             if (gs.dyn) push(cur, { kind: 'dyn', text: gs.dyn, line: lineNo, col: c.col }, lineNo);
             i = gs.next; continue;
           }
@@ -1829,6 +1861,11 @@ var B2M = (function () {
         }
         // clefs, dynamics and words
         if (d === HAND) {
+          // posición o traste en una parte que no se reconoció como guitarra (violín, o una guitarra sin nombre)
+          if (!opts.guitar && mode0 === 'es' && POS.hasOwnProperty(d1) && d2 !== 7 && d2 !== 5 && d2 !== null && d2 !== 0) {
+            var gp = guitarSign(cells, i, end);
+            if (gp && gp.pos) { readPos(gp); i = gp.next; continue; }
+          }
           var wa = mode0 === 'es' || !opts.guitar ? wordAfterSign(cells, i, end) : null;
           if (wa) { addWords(cur, wa.text); i = wa.next; continue; }
           // hairpins: 345-14 cresc. … 345-25, 345-145 dim. … 345-256
@@ -1868,7 +1905,7 @@ var B2M = (function () {
           }
           if (mode0 === 'ascii') {
             var gs2 = guitarSign(cells, i, end);
-            if (gs2) { if (gs2.word) addWords(cur, gs2.word); if (gs2.dyn) push(cur, { kind: 'dyn', text: gs2.dyn, line: lineNo, col: c.col }, lineNo); i = Math.max(gs2.next, i + 1); continue; }
+            if (gs2) { readPos(gs2); if (gs2.word) addWords(cur, gs2.word); if (gs2.dyn) push(cur, { kind: 'dyn', text: gs2.dyn, line: lineNo, col: c.col }, lineNo); i = Math.max(gs2.next, i + 1); continue; }
           }
           warn(lineNo, c.col, 'Signo de palabra o expresión no reconocido; se ignoró.');
           i++; while (i < end && DYN_LETTERS.hasOwnProperty(cells[i].d) && !isNoteCell(cells[i].d)) i++;
@@ -2785,8 +2822,9 @@ var B2M = (function () {
                 words.push(ev.text === 'crescendo' ? 'empieza regulador de crescendo' : ev.text === 'diminuendo' ? 'empieza regulador de diminuendo' : 'termina el regulador'); return;
               }
               if (ev.kind === 'dyn' && ev.words) {
-                X.push('      <direction placement="above"><direction-type><words>' + esc(ev.text) + '</words></direction-type>' + stf + '</direction>');
-                words.push('texto ' + ev.text); return;
+                X.push('      <direction placement="above">' + (ev.text ? '<direction-type><words>' + esc(ev.text) + '</words></direction-type>' : '') +
+                  (ev.bracket ? '<direction-type><bracket type="' + ev.bracket + '" number="1" line-end="' + (ev.bracket === 'stop' ? 'down' : 'none') + '" line-type="solid"/></direction-type>' : '') + stf + '</direction>');
+                words.push(ev.text ? 'texto ' + ev.text : 'fin de la línea de posición'); return;
               }
               if (ev.kind === 'dyn') {
                 var dynTag = /^(p|pp|ppp|f|ff|fff|mp|mf|sf|sfz|fp|rfz)$/.test(ev.text) ? '<dynamics><' + ev.text + '/></dynamics>' : '<words>' + esc(ev.text) + '.</words>';
@@ -3128,6 +3166,8 @@ var M2B = (function () {
             if (dy) dy.children.forEach(function (d) { pendingDyn.push({ staff: st0, at: pos + off, text: d.name === 'other-dynamics' ? d.text.trim() : d.name }); });
             var wd = kid(dt, 'words');
             if (wd && wd.text.trim()) m.dirs.push({ staff: st0, at: pos + off, text: wd.text.trim(), tempo: !!(mt && kid(mt, 'per-minute')) });
+            var bk = kid(dt, 'bracket') || kid(dt, 'dashes');
+            if (bk) (m.brackets = m.brackets || []).push({ staff: st0, at: pos + off, type: bk.attrs.type, num: bk.attrs.number || '1' });
             var wg = kid(dt, 'wedge');
             if (wg) pendingDyn.push({ staff: st0, at: pos + off, wedge: wg.attrs.type });
           });
@@ -3302,12 +3342,68 @@ var M2B = (function () {
   // ¿este texto de la tinta va en braille? (no las posiciones de cejilla «VII», ni letras o números sueltos)
   function musicText(t) {
     t = String(t || '').replace(/\s+/g, ' ').trim();
-    if (/^(?:C\.?\s*)?[IVXLC]+[ab]?$/.test(t)) return '';
+    if (posMark(t) || /^[IVXLC]+[ab]?$/.test(t)) return '';
     if (!/[A-Za-zÀ-ÿ]{2,}/.test(t) && !/^(?:D\.\s?[CS]\.?|a)$/i.test(t)) return '';
     return t;
   }
   // Manual Internacional 10-7 y 10-8: una o dos palabras, cada una con su signo de palabra y sin espacios; más largas, entre dos
   // signos de palabra y con espacios. BANA: desde dos palabras, entre signos de palabra
+  // «VII», «C VII», «½C II», «BV»: posición o traste, con cejilla o media cejilla → { n, barre }
+  var ROMAN_N = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12, XIII: 13 };
+  function posMark(t) {
+    var m = /^(½|1\/2|¢|m)?\s*([CB])?\.?\s*([IVX]+)(?:\s*(½|1\/2))?$/.exec(String(t || '').replace(/\s+/g, ' ').trim());
+    if (!m || !ROMAN_N[m[3]]) return null;
+    return { n: ROMAN_N[m[3]], barre: m[1] || m[4] ? 'half' : m[2] ? 'full' : '' };
+  }
+  // tablas de posiciones y trastes: iguales en el Manual Internacional (17-8) y en BANA (Tabla 24)
+  var POS_CELLS = { 1: ['345'], 2: ['34'], 3: ['346'], 4: ['3456'], 5: ['35'], 6: ['356'], 8: ['36'], 9: ['36', '34'], 10: ['36', '346'], 11: ['36', '3456'], 12: ['36', '35'], 13: ['36', '356'] };
+  function posCells(p) {
+    var c = p.barre === 'full' ? [D('456')] : p.barre === 'half' ? [D('45')] : [];
+    c = c.concat(p.n === 7 ? [D('6'), D('345'), D('25')] : [D('345')].concat(POS_CELLS[p.n].map(D)));
+    return p.line ? c.concat([DOT, DOT]) : c; // línea de continuidad: dos puntos 3 (17-11)
+  }
+  // reparte las posiciones de la parte: cada una en su nota y, si la línea abarca varias, su final en la última
+  function placePositions(part, warnings) {
+    var fret = /guit|vihuela|la[uú]d|lute|ukelele|ukulele|bandurria|requinto|charango|mandolin/i.test(part.name || ''), list = [], stops = [];
+    part.measures.forEach(function (m, mi) {
+      m.events.forEach(function (e) { e.posMark = null; e.posEnd = false; if (e.pitches.some(function (p) { return p.string || p.pluck; })) fret = true; });
+      (m.dirs || []).forEach(function (d) {
+        var p = posMark(d.text); if (!p || !d.ev) return;
+        var b = (m.brackets || []).filter(function (x) { return x.type === 'start' && x.staff === d.staff && Math.abs(x.at - d.at) < 1e-6; })[0];
+        if (b || p.barre) fret = true;
+        list.push({ p: p, d: d, mi: mi, num: b ? b.num : null });
+      });
+      (m.brackets || []).forEach(function (b) { if (b.type === 'stop') stops.push({ mi: mi, at: b.at, staff: b.staff, num: b.num }); });
+    });
+    if (!list.length) return;
+    if (!fret) { warnings.push({ msg: list.length + (list.length === 1 ? ' número romano (como' : ' números romanos (como') + ' «' + list[0].d.text + '») no se escribieron en el braille: no se sabe si son posiciones o análisis armónico.' }); return; }
+    list.forEach(function (x, k) {
+      var ev = x.d.ev, nx = list[k + 1];
+      ev.posMark = x.p;
+      if (x.num === null) return;
+      var st = stops.filter(function (q) { return q.staff === x.d.staff && q.num === x.num && (q.mi > x.mi || (q.mi === x.mi && q.at > x.d.at)); })[0];
+      if (!st) return;
+      // notas abarcadas, en la voz de la nota que lleva la posición (o en la primera del compás)
+      var span = [];
+      for (var mi = x.mi; mi <= st.mi; mi++) {
+        var evs = part.measures[mi].events.filter(function (e) { return e.staff === x.d.staff && !e.grace; });
+        var v = evs.some(function (e) { return e.voice === ev.voice; }) ? ev.voice : evs[0] && evs[0].voice;
+        evs.forEach(function (e) { if (e.voice === v && e.kind === 'note' && (mi > x.mi || e.onset >= ev.onset - 1e-6) && (mi < st.mi || e.onset < st.at - 1e-6)) span.push({ e: e, mi: mi }); });
+      }
+      if (span.length < 2) return;
+      x.p.line = true;
+      // el final no se escribe si enseguida aparece otra posición (17-11)
+      var last = span[span.length - 1], soon = false;
+      if (nx && nx.d.staff === x.d.staff) {
+        var between = 0;
+        for (var mj = last.mi; mj <= nx.mi; mj++) part.measures[mj].events.forEach(function (e) {
+          if (e.kind === 'note' && !e.grace && e.voice === last.e.voice && (mj > last.mi || e.onset > last.e.onset + 1e-6) && (mj < nx.mi || e.onset < nx.d.ev.onset - 1e-6)) between++;
+        });
+        soon = between === 0 && (nx.mi > last.mi || nx.d.ev.onset > last.e.onset);
+      }
+      if (!soon) last.e.posEnd = true;
+    });
+  }
   function shortText(t, opts) { return t.split(' ').length <= (opts.norm === 'once' ? 2 : 1); }
   function wordRows(t, table) { return t.toLowerCase().split(' ').map(function (w) { return textCells(w, table); }).filter(function (c) { return c.length; }); }
 
@@ -3405,6 +3501,8 @@ var M2B = (function () {
           d.text.split('').forEach(function (l) { if (LET[l]) c.push(LET[l]); });
           dynEnd = c.length;
         });
+        // posición o traste, después de los matices y delante del signo de cuerda (Manual Internacional 17-8 y 17-10; BANA 26.6)
+        if (ev.posMark) { c = c.concat(posCells(ev.posMark)); dynEnd = ev.posMark.line ? -1 : c.length; ctx.prev = null; }
         // tuplets
         if (ev.tmod && (ev.tupletStart || tupLeft <= 0) && ev.tmod.actual) {
           if (ev.tmod.actual === 3 && ev.tmod.normal === 2) c.push(D('23'));
@@ -3481,6 +3579,7 @@ var M2B = (function () {
         if (dynEnd >= 0 && dynEnd < c.length && c[dynEnd] & 7) { c.splice(dynEnd, 0, DOT); if (octAt >= dynEnd) octAt++; marks.forEach(function (mk) { if (mk.at >= dynEnd) mk.at++; }); }
         atoms.push({ cells: c, ev: ev, main: main, octAt: octAt, hasOct: hasOct, marks: marks });
         ctx.prev = main;
+        if (ev.posEnd) { c.push(D('345'), D('3')); ctx.prev = null; } // fin de la línea de posición
       });
       ctx['slur' + vi] = slurOpen;
     });
@@ -3668,7 +3767,7 @@ var M2B = (function () {
     var sig = sigCells(m0.key, m0.time, true);
     // indicación de tempo y metrónomo del comienzo, en la línea de la armadura y el compás: «Andantino. ⠹⠶⠼⠑⠚ ⠩⠼⠃⠲»
     var tempoCells = [], t0 = (m0.tempos || []).filter(function (t) { return !t.at; })[0];
-    var w0 = (m0.dirs || []).filter(function (d) { return !d.at && d.text && /^[A-Za-zÁÉÍÓÚáéíóúñÑ][A-Za-zÁÉÍÓÚáéíóúñÑ .'-]*$/.test(d.text) && d.text.length < 30; })[0];
+    var w0 = (m0.dirs || []).filter(function (d) { return !d.at && d.text && !posMark(d.text) && /^[A-Za-zÁÉÍÓÚáéíóúñÑ][A-Za-zÁÉÍÓÚáéíóúñÑ .'-]*$/.test(d.text) && d.text.length < 30; })[0];
     var wtext = (t0 && /[A-Za-zÁÉÍÓÚáéíóúñÑ]/.test(t0.text || '') ? t0.text.replace(/[♩♪𝅗𝅥]?\s*=\s*\d+.*$/, '').trim() : '') || (w0 && w0.text) || '';
     if (wtext) tempoCells = textCells(wtext.replace(/\.?$/, ''), table).concat([DOT]);
     if (t0 && +t0.bpm) {
@@ -3678,6 +3777,7 @@ var M2B = (function () {
       tempoCells = tempoCells.concat([D('2356')]).concat(numberCells(Math.round(+t0.bpm)));
     }
     // los demás textos: títulos de sección, en su renglón; el resto, dentro de la música
+    placePositions(part, warnings);
     part.measures.forEach(function (mx, mk) {
       mx.section = null; mx.events.forEach(function (e) { e.texts = null; e.textsEnd = null; });
       var seen = {};
