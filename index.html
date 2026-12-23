@@ -726,6 +726,11 @@ var B2M = (function () {
   function guitarSign(cells, i, end) {
     function d(k) { return k < end ? cells[k].d : null; }
     var k = i, barre = false, bk0 = 0;
+    // ediciones españolas: ⠜⠩ delante del traste es la ceja completa («C 1» en la tinta: Lección 13 de Rodríguez Arenas)
+    if (d(k) === HAND && d(k + 1) === 41 && (d(k + 2) === HAND || (d(k + 2) === 32 && d(k + 3) === HAND))) {
+      var gc = guitarSign(cells, k + 2, end);
+      if (gc && gc.pos) { gc.barre = true; gc.barreKind = 56; return gc; }
+    }
     if (d(k) === HAND && (d(k + 1) === 12 || d(k + 1) === 60) && d(k + 2) === 7) return null; // clave de sol o de fa
     if (d(k) === 56 || d(k) === 24 || d(k) === 8) { if (d(k + 1) === HAND || (d(k + 1) === 32 && d(k + 2) === HAND)) { barre = true; bk0 = d(k); k++; } }
     if (d(k) === 32 && d(k + 1) === HAND && d(k + 2) === 18) { k += 3; return { next: skipCont(k), pos: 7, barre: barre, barreKind: bk0, cont: d(k) === 4 && d(k + 1) === 4 }; }
@@ -1649,7 +1654,7 @@ var B2M = (function () {
           if (d === 32 && d1 === 8 && d2 === 1) { i += 3; continue; } // end extended shift
         }
         // guitarra, ediciones españolas: digitación de la mano derecha delante de la nota: ⠡⠅ pulgar, ⠈⠇ índice, ⠐⠇ medio
-        // (deducida del Allegretto de Rodríguez Arenas; ninguna de esas segundas celdas puede ser una nota)
+        // (comprobada con la tinta de la Lección 13 de Rodríguez Arenas; ninguna de esas segundas celdas puede ser una nota)
         if (opts.guitar && mode0 === 'es' && ((d === NATURAL && d1 === 5) || ((d === 8 || d === 16) && d1 === 7)) && d2 !== null && d2 !== 0) {
           pendingRh = d === NATURAL ? 'p' : d === 8 ? 'i' : 'm'; i += 2; continue;
         }
