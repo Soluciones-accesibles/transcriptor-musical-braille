@@ -539,7 +539,8 @@ table.keys td, table.keys th { padding: 6px 10px; border-bottom: 1px solid var(-
       <li>Notas, silencios, puntillos, signos de octava según la regla de intervalos, alteraciones (las de la armadura no se repiten), armadura e indicación de compás, y sus cambios en una línea propia.</li>
       <li>Acordes en intervalos: hacia abajo en la mano derecha y la clave de sol, hacia arriba en la mano izquierda y la clave de fa, con signo de octava cuando el intervalo pasa de la octava.</li>
       <li>Varias voces en un pentagrama con el signo de acorde de compás completo (puntos 126, 345).</li>
-      <li>Ligaduras de unión y de expresión, tresillos y otros grupos irregulares, digitación (en guitarra, la de la mano derecha, p i m a, en la línea de abajo, cada letra justo debajo de su nota o intervalo, con los dos códigos), picado, acento, tenuto, calderón, trino, mordentes, grupeto, arpegio, notas de adorno, matices y reguladores.</li>
+      <li>Ligaduras de unión y de expresión, tresillos y otros grupos irregulares, digitación (en guitarra, la de la mano derecha, p i m a, en la línea de abajo, cada letra justo debajo de su nota o intervalo, con los dos códigos), picado, acento, martellato, tenuto, calderón, trino, mordentes, grupetos, arpegio hacia arriba y hacia abajo, apoyaturas cortas y largas, matices y reguladores.</li>
+      <li>Trémolos de repetición y de alternancia, respiración y cesura, glissando, arco arriba y abajo, armónicos y cuerda al aire, pedal del piano, segno y coda, según las tablas del Nuevo Manual Internacional. Si la partitura trae un signo que no se escribe, un aviso dice cuál es y en qué compases está.</li>
       <li>Con BANA, la música de un solo pentagrama va en segmentos (BANA 24.1.1): el número de compás al comienzo del segmento y las demás líneas desde la celda 3; un segmento nuevo cada tres líneas, después de una línea con digitación de mano derecha y en las barras de repetición o dobles. Agrupación de semicorcheas y fusas: cuando llenan un tiempo, la primera nota va en su valor y las demás en forma de corchea (no se agrupa si después viene una corchea). Barras de repetición y doble barra final. Un compás que no cabe en la línea se parte con el guion musical (punto 5). En compás sobre compás (piano, BANA 29.3) el número del margen va sin signo de número, alineado con espacios delante de los más cortos; al leer, se acepta también seguido del punto 3 (compás que continúa).</li>
       <li>Letra en braille integral (sin contracciones), antes de la música de cada grupo de compases.</li>
       <li>Encabezado centrado con el título, el subtítulo, el compositor, el autor de la letra, el arreglo y los derechos o la fuente. Si el archivo no los trae, se completan en Edición › Datos de la partitura y van también a los archivos que se guarden.</li>
@@ -631,7 +632,9 @@ var B2M = (function () {
   var SMALL = ['128th', '64th', '32nd', '16th'];
   var TICKS = { whole: 768, half: 384, quarter: 192, eighth: 96, '16th': 48, '32nd': 24, '64th': 12, '128th': 6 };
   var TYPE_ES = { whole: 'redonda', half: 'blanca', quarter: 'negra', eighth: 'corchea', '16th': 'semicorchea', '32nd': 'fusa', '64th': 'semifusa', '128th': 'garrapatea' };
-  var ORN_ES = { 'trill-mark': 'trino', 'inverted-mordent': 'mordente', mordent: 'mordente inferior', turn: 'grupeto' };
+  var ORN_ES = { 'trill-mark': 'trino', 'inverted-mordent': 'mordente', mordent: 'mordente inferior', turn: 'grupeto', 'inverted-turn': 'grupeto ascendente', 'delayed-turn': 'grupeto entre notas', 'delayed-inverted-turn': 'grupeto ascendente entre notas' };
+  // trémolos (Tabla 7): 45 o 46 y la celda del valor → barras de la tinta
+  var TREM_REP = { 3: 1, 7: 2, 2: 3, 5: 4, 4: 5 }, TREM_ALT = { 3: 1, 7: 2, 2: 3, 1: 4, 4: 5 }, TREM_ES = ['', 'corcheas', 'semicorcheas', 'fusas', 'semifusas', 'garrapateas'], TREM_BEAMS = { eighth: 1, '16th': 2, '32nd': 3 };
   var DYN_LETTERS = { 15: 'p', 11: 'f', 13: 'm', 14: 's', 53: 'z', 9: 'c', 23: 'r', 17: 'e', 25: 'd', 10: 'i', 1: 'a', 30: 't', 7: 'l', 29: 'n', 21: 'o' };
   var DYN_KNOWN = ['cresc', 'decresc', 'dim', 'sfz', 'ppp', 'fff', 'pp', 'ff', 'mp', 'mf', 'sf', 'fp', 'rfz', 'p', 'f'];
   var ES_TEXT = { 55: 'á', 46: 'é', 12: 'í', 44: 'ó', 62: 'ú', 59: 'ñ', 51: 'ü', 2: ',', 4: '.', 36: '-', 35: '(', 28: ')', 18: ':', 6: ';' };
@@ -811,6 +814,12 @@ var B2M = (function () {
   function pullExpressions(raw, mode, list) {
     var W = mode === 'es' ? "[a-z($\\/+0)78\\]&:\\[{#.]+,?" : "[A-Z0-9#'.,\\/(!)\\-]+", SG = mode === 'es' ? '\\|' : '>', HY = mode === 'es' ? '@' : '"';
     var RE = new RegExp('(' + HY + ' +)?(?<=^|[ \\n' + HY + '])' + SG + '(' + (mode === 'es' ? W : "[A-Z][A-Z'.,\\/(!)\\-]*") + '(?:[ \\n]+' + W + ')+)' + SG + "(?=[ '\\n]|$)( *)", 'gm');
+    // signos de segno (346) y de coda (346-123), entre espacios; la nota que sigue lleva signo de octava
+    var RS = new RegExp('(' + HY + ' +)?(?<=^|[ \\n' + HY + ']|' + (mode === 'es' ? '[{%]\\|' : '[._]>') + ')' + (mode === 'es' ? '0(l?)' : '\\+(L?)') + '( +)(?=' + (mode === 'es' ? "[^ \\n]{0,12}?['^%@{\"_]" : "[^ \\n]{0,12}?[@^_\".;,]") + '[^ \\n])', 'gm');
+    raw = raw.join('\n').replace(RS, function (m0, hy, co, sp) {
+      list.push(co ? '𝄌' : '𝄋');
+      return String.fromCharCode(0xE000 + list.length - 1) + (mode === 'es' ? new Array(m0.length).join('\uE8FF') : '');
+    }).split('\n');
     var joined = raw.join('\n'), touched = {}, lineOf = function (pos) { return joined.slice(0, pos).split('\n').length - 1; };
     var out = joined.replace(RE, function (m0, hy, body, trail, off) {
       var t = cellsToText(cellsOf(body.replace(/\s+/g, ' '), mode), mode).toLowerCase().replace(/([a-zà-ÿ])'(?= |$|[a-z]\b)/g, mode === 'ascii' ? '$1.' : '$&').replace(/\bpi[uú]\b/g, 'più');
@@ -1160,7 +1169,7 @@ var B2M = (function () {
         var prevRaw = '';
         for (var pr = lines.length - 1; pr >= 0; pr--) { if (lines[pr].kind === 'skip') continue; prevRaw = lines[pr].kind === 'music' ? lines[pr].raw : ''; break; }
         var contLine = /\S"$/.test(prevRaw) || /<>'?$/.test(prevRaw);
-        var isText = !contLine && (isWordy || centred || lyric || /(^|\s),{1,2}(?![>3'])[A-Za-z0-9\/?:*%$&(+!=\[\]\\]/.test(tr) || /^7.*7$/.test(tr) ||
+        var isText = !contLine && (isWordy || centred || lyric || /(^|\s),{1,2}(?![>38'])(?!4L?(?:[^A-Z]|[A-J](?![A-Z])))[A-Za-z0-9\/?:*%$&(+!=\[\]\\]/.test(tr) || /^7.*7$/.test(tr) ||
           (/^\s{3,}/.test(r) && /^[A-Z][A-Z']*(?: [A-Z'][A-Z']*)*$/.test(tr) && /[AEIOU][A-Z]/.test(tr) && tr.length > 3) ||
           (prevText && /^\s{1,}\S/.test(r) && !SIG_TOKEN.test(tr) && (/(^|\s),{1,2}[A-Za-z]/.test(tr) || (/^[A-Za-z(+\/)\]!.,'136 \-]+$/.test(tr) && /[A-Za-z]{2,}/.test(tr)) || /^[^>"_;^@<%*]/.test(tr) && !/[>@^_<]/.test(tr))) || /^#[A-Ja-j]{3,}$/.test(tr) ||
           ((tr.replace(/\s+(?:#[A-Ja-j]+[%<]?)?(?:#[A-Ja-j]+[1-90]+|[._]C)$/, '').match(/(?:^|\s)\.?[A-Z(+\/)\]][A-Z(+\/)\]']+(?=\s|$|[.3])/g) || []).length >= 2 && !/^#[A-Ja-j]+ /.test(tr) &&
@@ -1620,7 +1629,7 @@ var B2M = (function () {
       var hyphenEnd = n >= 2 && cells[n - 1].d === 16 && cells[n - 2].d !== 0;
       var accEnd = (mode0 === 'ascii' || mode0 === 'es') && !opts.guitar && n >= 2 && ((cells[n - 2].d === FLAT && cells[n - 1].d === HAND) || (n >= 3 && cells[n - 3].d === FLAT && cells[n - 2].d === HAND && cells[n - 1].d === DOT));
       var end = hyphenEnd ? n - 1 : n;
-      var triplet = continued && cur.carry ? cur.carry.t : 0, tupN = continued && cur.carry ? cur.carry.n : 3, forced = null, orn = null, paren = false, ornEd = false, pendingString = null, pendingRh = null, grace = null, artic = null, phraseOpen = false;
+      var triplet = continued && cur.carry ? cur.carry.t : 0, tupN = continued && cur.carry ? cur.carry.n : 3, forced = null, orn = null, paren = false, ornEd = false, pendingString = null, pendingRh = null, grace = null, artic = null, articMore = [], ornLong = false, bow = null, harm = false, arpegg = null, phraseOpen = false;
 
       var firstSeg = continued;
       while (i < end) {
@@ -1701,13 +1710,16 @@ var B2M = (function () {
         if (d === REPEAT && d1 === NUM) { var fq = i + 2; while (fq < end && UPPER_DIGIT.hasOwnProperty(cells[fq].d)) fq++; if (fq > i + 2 && fq < end && cells[fq].d === REPEAT) { i = fq + 1; continue; } }
         if (d === HAND && d1 === REPEAT && d2 === NUM) { i++; continue; }
         // pedal: 126,14 down; 16,14 up; 16,126,14 change
-        if ((mode0 === 'ascii' || mode0 === 'es') && (d === FLAT || d === NATURAL) && d1 === 9) { i += 2; continue; }
+        if ((mode0 === 'ascii' || mode0 === 'es') && (d === FLAT || d === NATURAL) && d1 === 9) { push(cur, { kind: 'pedal', text: d === FLAT ? 'start' : 'stop', line: lineNo, col: c.col }, lineNo); i += 2; continue; }
         if (mode0 === 'ascii' && (d === 16 || d === 32) && (d1 === FLAT || d1 === NATURAL) && d2 === 9) { i += 3; continue; }
-        if ((mode0 === 'ascii' || mode0 === 'es') && !opts.guitar && d === HAND && d1 === 5 && (d2 === null || !LETTER_BY_DOTS[d2] || isNoteCell(d2) || OCT_SINGLE.hasOwnProperty(d2))) { i += 2; if (i < end && cells[i].d === 5) i++; continue; } // arpeggio
+        if ((mode0 === 'ascii' || mode0 === 'es') && !opts.guitar && d === HAND && d1 === 5 && (d2 === null || !LETTER_BY_DOTS[d2] || isNoteCell(d2) || OCT_SINGLE.hasOwnProperty(d2) || d2 === 5 || d2 === SHARP || d2 === FLAT || d2 === NATURAL || d2 === 38)) { i += 2; arpegg = 'up'; if (i < end && cells[i].d === 5) { i++; arpegg = 'down'; } continue; } // arpeggio
         if (mode0 === 'ascii' && !opts.guitar && d === 24 && d1 === 9) { i += 2; continue; } // accumulating arpeggio
         if (mode0 === 'ascii' && !opts.guitar && d === 56 && d1 === 9 && i > 0 && [0, null, SHARP, FLAT, NATURAL, DOT, HAND].indexOf(cells[i - 1].d) < 0) { var lps = lastNote(cur); if (lps) lps.slur = true; i += 2; if (i < end && cells[i].d === 9) i++; continue; } // slur from part to part
         if (mode0 === 'ascii' && !opts.guitar && d === 40 && d1 === 56 && d2 === 9) { i += 3; continue; }
-        if (mode0 === 'ascii' && d === NATURAL && d1 === FLAT && d2 === 9) { i += 3; continue; }
+        if ((mode0 === 'ascii' || mode0 === 'es') && d === NATURAL && d1 === FLAT && d2 === 9) { push(cur, { kind: 'pedal', text: 'change', line: lineNo, col: c.col }, lineNo); i += 3; continue; }
+        // arco abajo 126-12 y arriba 126-3; armónico artificial 16-123 (Tabla 17 D)
+        if (d === FLAT && (d1 === 3 || d1 === 4) && d2 !== null && d2 !== 0) { bow = d1 === 3 ? 'down-bow' : 'up-bow'; i += 2; continue; }
+        if (d === NATURAL && d1 === 7 && d2 !== null && d2 !== 0) { harm = true; i += 2; continue; }
         // tuplets: 23 triplet (doubled 23,23 = until a single one); 456 + lower digit + 3 (doubled likewise)
         if (d === 56 && LOWER_DIGIT.hasOwnProperty(d1) && (d2 === DOT || (d2 === 56 && i + 4 < end + 1 && cells[i + 3] && cells[i + 3].d === d1 && cells[i + 4] && cells[i + 4].d === DOT))) {
           var tn = LOWER_DIGIT[d1], dbl = d2 === 56;
@@ -1933,6 +1945,7 @@ var B2M = (function () {
         if (d === 38 && (d1 === null || isNoteCell(d1) || OCT_SINGLE.hasOwnProperty(d1) || d1 === SHARP || d1 === FLAT || d1 === NATURAL)) { artic = 'staccato'; if (cur.articDbl === 'staccato') cur.articEnd = true; i++; continue; }
         if ((d === 40 || d === 16 || d === 32 || d === 56 || d === 48 || d === 8) && d1 === 38) {
           var an = { 40: 'accent', 16: 'detached-legato', 32: 'staccatissimo', 56: 'tenuto', 48: 'strong-accent', 8: 'accent' }[d];
+          if (artic && artic !== an) articMore.push(artic);
           if (d2 === d && cells[i + 3] && cells[i + 3].d === 38) { artic = an; cur.articDbl = an; i += 4; continue; }
           artic = an; if (cur.articDbl === an) cur.articEnd = true; i += 2; continue;
         }
@@ -1946,9 +1959,11 @@ var B2M = (function () {
         // music parentheses (6,3): editorial sign, e.g. (mordent)
         if (d === 32 && d1 === 4) { paren = !paren; i += 2; continue; }
         // ornaments before a note
+        if (d === 48 && d1 === 22) { ornLong = true; if (d2 === 7) { orn = 'mordent'; i += 3; } else { orn = 'inverted-mordent'; i += 2; } ornEd = paren; continue; }
         if (d === 16 && d1 === 22) { if (d2 === 7) { orn = 'mordent'; i += 3; } else { orn = 'inverted-mordent'; i += 2; } ornEd = paren; continue; }
         if (d === 22) { orn = 'trill-mark'; ornEd = paren; i++; continue; }
-        if (d === 32 && d1 === 50) { orn = 'turn'; ornEd = paren; i += 2; continue; }
+        if (d === 32 && d1 === 50) { orn = d2 === 7 ? 'inverted-turn' : 'turn'; ornEd = paren; i += d2 === 7 ? 3 : 2; continue; }
+        if (d === 50 && (d1 === 7 || isNoteCell(d1) || OCT_SINGLE.hasOwnProperty(d1) || d1 === SHARP || d1 === FLAT || d1 === NATURAL)) { orn = d1 === 7 ? 'delayed-inverted-turn' : 'delayed-turn'; ornEd = paren; i += d1 === 7 ? 2 : 1; continue; }
         if (d === DOT) { i++; continue; } // dot 3 used as separator
         // octave mark before a part-measure repeat: the repeat is read at the same pitch
         if (mode0 === 'es' && OCT_SINGLE.hasOwnProperty(d) && d1 === REPEAT) { i++; continue; }
@@ -1999,7 +2014,11 @@ var B2M = (function () {
             warn(lineNo, cells[p].col, 'La primera nota no tiene signo de octava; se supuso la octava ' + oct + '.');
           }
           var note = { kind: 'note', step: stepIdx, oct: oct, acc: accFromCells(accList), cls: cls, dots: 0, triplet: triplet > 0 || !!(cur.tupDoubled && !(cur.cur && cur.cur.v > 0)), tup: triplet > 0 ? tupN : cur.tupDoubled || 3, forced: forced, chord: [], tie: false, slur: false, finger: null, orn: orn, ornEd: !!(orn && ornEd), line: lineNo, col: cells[p].col };
-          orn = null; ornEd = false;
+          if (ornLong) note.ornLong = true;
+          orn = null; ornEd = false; ornLong = false;
+          if (articMore.length) { note.articMore = articMore; articMore = []; }
+          if (bow) { note.bow = bow; bow = null; } if (harm) { note.harm = true; harm = false; } if (arpegg) { note.arpegg = arpegg; arpegg = null; }
+          if (cur.altPend && !grace) { note.alt = 'stop'; note.tremN = cur.altPend; cur.altPend = 0; } else if (cur.tremDbl && !grace) note.trem = cur.tremDbl;
           if (artic) { note.artic = artic; artic = null; } else if (cur.articDbl) note.artic = cur.articDbl;
           if (cur.articEnd) { cur.articDbl = null; cur.articEnd = false; }
           if (phraseOpen) { note.phraseStart = true; phraseOpen = false; }
@@ -2022,6 +2041,14 @@ var B2M = (function () {
             if (e === 8 && e1 === 9) { target.tie = true; p += 2; continue; }
             if (e === 40 && e1 === 9) { note.tie = true; note.chord.forEach(function (x) { x.tie = true; }); p += 2; continue; }
             if (e === 35 && e1 === 7) { note.fermata = true; p += 2; continue; }
+            // trémolos: 45 y valor (repetición; duplicado, sigue en las notas siguientes), 46 y valor (alternancia con la nota siguiente)
+            if (e === 24 && TREM_REP.hasOwnProperty(e1)) { note.trem = TREM_REP[e1]; p += 2; if (p < end && cells[p].d === e1) { cur.tremDbl = note.trem; p++; } else cur.tremDbl = 0; continue; }
+            if (e === 40 && TREM_ALT.hasOwnProperty(e1)) { note.alt = 'start'; note.tremN = cur.altPend = TREM_ALT[e1]; p += 2; continue; }
+            // respiración 345-2, cesura 6-34 (en las octavas agudas podría ser un intervalo) y glissando 4-1
+            var e2 = p + 2 < end ? cells[p + 2].d : null, afterBr = e2 === null || e2 === 0 || OCT_SINGLE.hasOwnProperty(e2) || e2 === NATURAL || e2 === FLAT || e2 === SHARP;
+            if (e === HAND && e1 === 2 && afterBr) { note.breath = 'breath-mark'; p += 2; continue; }
+            if (e === 32 && e1 === 12 && afterBr && note.oct < 6) { note.breath = 'caesura'; p += 2; continue; }
+            if (!opts.guitar && e === 8 && e1 === 1) { note.gliss = true; p += 2; continue; }
             if (e === 9) { note.slur = true; p++; if (p < end && cells[p].d === 9) p++; continue; }
             if (FINGERS.hasOwnProperty(e)) {
               var fgv = function (x) { return opts.guitar ? GUITAR_LH[x] : FINGERS[x]; };
@@ -2151,6 +2178,7 @@ var B2M = (function () {
     var t = TICKS[type];
     if (ev.dots === 1) t *= 1.5; else if (ev.dots === 2) t *= 1.75;
     if (ev.triplet) { var ta = ev.tup || 3; t = t * TUP_NORMAL[ta] / ta; }
+    if (ev.alt) t /= 2; // trémolo de alternancia: cada nota lleva escrito el valor de las dos
     return t;
   }
   function describeTicks(t) {
@@ -2546,6 +2574,7 @@ var B2M = (function () {
     var pos = 0;
     return res.filter(Boolean).map(function (s) { var o = word.substr(pos, s.length); pos += s.length; return o; });
   }
+  var EN_ER = /(climb|bomb|plumb|dumb|comb|sing|ring|bring|cling|swing|wrong|hang|young|long|strong|hold|bold|cold|old|build|child|mild|wild|kind|find|mind|bind|blind|wind|blend|^lend|send|spend|defend|offend|attend|pretend|land|command|stand|hard|guard|record|farm|warm|charm|perform|reform|help|damp|camp|jump|work|walk|talk|dark|drink|think|thank|bank|rank|milk|print|paint|point|hunt|count|plant|rent|invent|present|soft|lift|drift|light|bright|fight|fast|vast|roast|toast|post|boast|coast|tempt|start|smart|short|sport|report|export|support|exhort|^(?:re|ex)?act|protect|direct|collect|conduct|weld|yield|field|adapt|interpret|help|gulp|calm|film|golf|surf|serv|observ|carv|solv|condens|dens|tens|rins|wors|hors)$/;
   function syllabifyEn(word) {
     var w = word.toLowerCase(), units = [], n = w.length;
     if (n <= 3) return [word];
@@ -2556,7 +2585,11 @@ var B2M = (function () {
       var keep = true;
       if (ms[2] === 'ed' && !/[td]$/.test(ms[1])) keep = false; // walked: one syllable
       if (ms[2] === 'es' && !/(s|x|z|ch|sh|c|g)$/.test(ms[1])) keep = false; // sweet-ness ok, "makes": one
-      if (ms[2] === 'er' || ms[2] === 'est') keep = /[^aeiouy]$/.test(ms[1]);
+      if (ms[2] === 'er' || ms[2] === 'est') {
+        keep = /[^aeiouy]$/.test(ms[1]);
+        // con dos consonantes delante solo se separa -er en los derivados (farm-er, climb-er); si no, corte normal: num-ber, un-der, win-ter
+        if (keep && /[^aeiouy][^aeiouy]$/.test(ms[1]) && !/([^aeiouy])\1$/.test(ms[1]) && !/(th|sh|ch|ph|gh|ck|[lrw]n|wl)$/.test(ms[1]) && !EN_ER.test(ms[1])) { var cl = /([^aeiouy])\1l$/.test(ms[1]) ? 2 : 1; ms = [w, ms[1].slice(0, -cl), ms[1].slice(-cl) + ms[2]]; }
+      }
       if (keep) { base = ms[1]; sfx = ms[2]; }
     }
     var parts = syllabifyEnBase(base);
@@ -2766,7 +2799,7 @@ var B2M = (function () {
     var play = [], desc = [], absTick = 0, mStart = [];
     function emitPart(part, pIdx) {
       var nums = part.nums, multi = part.multi;
-      var tieOpen = {}, tieAlter = {}, slurOpen = {}, lastPlay = {}, prevKey = null;
+      var tieOpen = {}, tieAlter = {}, slurOpen = {}, glissOpen = {}, lastPlay = {}, prevKey = null;
       absTick = 0;
       X.push('  <part id="' + part.id + '">');
 
@@ -2843,6 +2876,14 @@ var B2M = (function () {
                 X.push('      <direction placement="below"><direction-type><wedge type="' + ev.text + '"/></direction-type>' + stf + '</direction>');
                 words.push(ev.text === 'crescendo' ? 'empieza regulador de crescendo' : ev.text === 'diminuendo' ? 'empieza regulador de diminuendo' : 'termina el regulador'); return;
               }
+              if (ev.kind === 'pedal') {
+                X.push('      <direction placement="below"><direction-type><pedal type="' + ev.text + '" sign="yes"/></direction-type>' + stf + '</direction>');
+                words.push({ start: 'pisa el pedal', stop: 'levanta el pedal', change: 'cambia el pedal' }[ev.text]); return;
+              }
+              if (ev.kind === 'dyn' && ev.words && (ev.text === '𝄋' || ev.text === '𝄌')) {
+                X.push('      <direction placement="above"><direction-type><' + (ev.text === '𝄋' ? 'segno' : 'coda') + '/></direction-type>' + stf + '</direction>');
+                words.push(ev.text === '𝄋' ? 'signo de segno' : 'signo de coda'); return;
+              }
               if (ev.kind === 'dyn' && ev.words) {
                 X.push('      <direction placement="above">' + (ev.text ? '<direction-type><words>' + esc(ev.text) + '</words></direction-type>' : '') +
                   (ev.bracket ? '<direction-type><bracket type="' + ev.bracket + '" number="1" line-end="' + (ev.bracket === 'stop' ? 'down' : 'none') + '" line-type="solid"/></direction-type>' : '') + stf + '</direction>');
@@ -2858,7 +2899,7 @@ var B2M = (function () {
               var tA = ev.tup || 3;
               if (ev.triplet) { tripCount++; if (tripCount === 1) tupletTag = '<tuplet type="start" bracket="yes"/>'; else if (tripCount === tA) { tupletTag = '<tuplet type="stop"/>'; tripCount = 0; } } else tripCount = 0;
               var common = '<voice>' + voiceNo + '</voice><type>' + ev.type + '</type>' + (ev.dots ? '<dot/>' : '') + (ev.dots > 1 ? '<dot/>' : '');
-              var tm = ev.triplet ? '<time-modification><actual-notes>' + tA + '</actual-notes><normal-notes>' + TUP_NORMAL[tA] + '</normal-notes></time-modification>' : '';
+              var tm = ev.triplet ? '<time-modification><actual-notes>' + tA + '</actual-notes><normal-notes>' + TUP_NORMAL[tA] + '</normal-notes></time-modification>' : ev.alt ? '<time-modification><actual-notes>2</actual-notes><normal-notes>1</normal-notes></time-modification>' : '';
               var figure = ev.measureRest ? '' : TYPE_ES[ev.type] + (ev.dots === 1 ? ' con puntillo' : ev.dots === 2 ? ' con doble puntillo' : '') + (ev.triplet ? ' de ' + TUP_ES[tA] : '');
               var extraN = (ev.fermata ? '<fermata type="upright"/>' : '');
               if (ev.kind === 'rest') {
@@ -2888,13 +2929,21 @@ var B2M = (function () {
                   if (ev.slur && !slurOpen[sk]) { notations.push('<slur type="start" number="1"/>'); slurOpen[sk] = true; }
                   else if (!ev.slur && slurOpen[sk]) { notations.push('<slur type="stop" number="1"/>'); slurOpen[sk] = false; }
                   if (tupletTag) notations.push(tupletTag);
-                  if (ev.orn) notations.push('<ornaments><' + ev.orn + '/></ornaments>');
+                  if (ev.orn) notations.push('<ornaments><' + ev.orn + (ev.ornLong ? ' long="yes"' : '') + '/></ornaments>');
+                  if (ev.trem || ev.alt) notations.push('<ornaments><tremolo type="' + (ev.alt || 'single') + '">' + Math.max(1, (ev.alt ? ev.tremN : ev.trem) - (TREM_BEAMS[ev.type] || 0)) + '</tremolo></ornaments>');
+                  if (glissOpen[sk]) { notations.push('<glissando type="stop" number="1"/>'); glissOpen[sk] = false; }
+                  if (ev.gliss) { notations.push('<glissando type="start" number="1" line-type="wavy"/>'); glissOpen[sk] = true; }
+                  if (ev.articMore) notations.push('<articulations>' + ev.articMore.map(function (x) { return '<' + x + '/>'; }).join('') + '</articulations>');
+                  if (ev.breath) notations.push('<articulations><' + ev.breath + '/></articulations>');
                   if (ev.fermata) notations.push('<fermata type="upright"/>');
                   if (ev.artic) notations.push('<articulations><' + ev.artic + '/></articulations>');
                   if (ev.phraseStart) notations.push('<slur type="start" number="2" placement="above"/>');
                   if (ev.phraseEnd) notations.push('<slur type="stop" number="2"/>');
                 }
+                if (ev.arpegg) notations.push(ev.arpegg === 'down' ? '<arpeggiate direction="down"/>' : '<arpeggiate/>');
                 var tech = '';
+                if (pi === 0 && ev.bow) tech += '<' + ev.bow + '/>';
+                if (pi === 0 && ev.harm) tech += '<harmonic><artificial/></harmonic>';
                 if (pt.finger != null) tech += fingerXml(pt.finger);
                 if (pi === 0 && ev.rh) tech += '<pluck>' + ev.rh + '</pluck>';
                 if (pi === 0 && ev.string) tech += '<string>' + ev.string + '</string>';
@@ -2916,8 +2965,9 @@ var B2M = (function () {
                 names.push(STEP_ES[pt.step] + accName + ' ' + pt.oct + (extras.length ? ' (' + extras.join(', ') + ')' : ''));
               });
               var phrase = (ev.grace ? 'nota de adorno ' : '') + (names.length > 1 ? 'acorde ' + names.join(', ') : names[0]) + (ev.grace ? '' : ' ' + figure) +
-                (ev.artic ? ', ' + ({ staccato: 'picado', accent: 'acentuada', 'detached-legato': 'picado-ligado', staccatissimo: 'staccatissimo', tenuto: 'tenuto' })[ev.artic] : '') +
-                (ev.orn ? ', con ' + ORN_ES[ev.orn] + (ev.ornEd ? ' entre paréntesis (añadido por el editor)' : '') : '') + (ev.fermata ? ', con calderón' : '') + (ev.tie ? ', ligada' : '') + (ev.slur ? ', con ligadura de expresión' : '') +
+                (ev.artic ? ', ' + ({ staccato: 'picado', accent: 'acentuada', 'detached-legato': 'picado-ligado', staccatissimo: 'staccatissimo', tenuto: 'tenuto', 'strong-accent': 'martellato' })[ev.artic] : '') +
+                (ev.orn ? ', con ' + ORN_ES[ev.orn] + (ev.ornEd ? ' entre paréntesis (añadido por el editor)' : '') : '') + (ev.trem ? ', con trémolo en ' + TREM_ES[ev.trem] : '') + (ev.alt === 'start' ? ', en trémolo de ' + TREM_ES[ev.tremN] + ' con la nota siguiente' : '') + (ev.arpegg ? ', arpegiado' + (ev.arpegg === 'down' ? ' hacia abajo' : '') : '') + (ev.bow ? (ev.bow === 'up-bow' ? ', arco arriba' : ', arco abajo') : '') + (ev.harm ? ', armónico artificial' : '') + (ev.gliss ? ', con glissando' : '') +
+                (ev.breath ? (ev.breath === 'caesura' ? ', y cesura' : ', y respiración') : '') + (ev.fermata ? ', con calderón' : '') + (ev.tie ? ', ligada' : '') + (ev.slur ? ', con ligadura de expresión' : '') +
                 (ev.staffOverride && ev.staffOverride !== n ? ' (en la otra mano)' : '') + (ev.lyric ? ', «' + lyricSpoken(ev.lyric) + '»' : '');
               words.push(phrase);
               if (ev.stem) stems.push({ t: used, ev: ev, staff: stfN });
@@ -3184,6 +3234,11 @@ var M2B = (function () {
               text: dirTypes.map(function (dt) { var w = kid(dt, 'words'); return w ? w.text.trim() : ''; }).filter(Boolean).join(' ') });
           }
           dirTypes.forEach(function (dt) {
+            ['segno', 'coda'].forEach(function (sg) { if (kid(dt, sg)) m.dirs.push({ staff: st0, at: pos + off, text: sg === 'segno' ? '𝄋' : '𝄌', sign: sg }); });
+            var pd = kid(dt, 'pedal');
+            if (pd && /^(start|stop|change|sostenuto)$/.test(pd.attrs.type)) { if (pd.attrs.type === 'sostenuto') omit(m, 'pedal tonal (sostenuto)'); else (m.pedals = m.pedals || []).push({ staff: st0, at: pos + off, type: pd.attrs.type }); }
+            if (kid(dt, 'rehearsal')) omit(m, 'letra o número de ensayo');
+            ['harp-pedals', 'damp', 'damp-all', 'scordatura', 'accordion-registration', 'percussion', 'string-mute'].forEach(function (x) { if (kid(dt, x)) omit(m, OMIT_ES[x]); });
             var dy = kid(dt, 'dynamics');
             if (dy) dy.children.forEach(function (d) { pendingDyn.push({ staff: st0, at: pos + off, text: d.name === 'other-dynamics' ? d.text.trim() : d.name }); });
             var wd = kid(dt, 'words');
@@ -3236,14 +3291,31 @@ var M2B = (function () {
             kids(nt, 'slur').forEach(function (s) { if (s.attrs.type === 'start') ev.slurStart++; else if (s.attrs.type === 'stop') ev.slurStop++; });
             kids(nt, 'tuplet').forEach(function (t) { if (t.attrs.type === 'start') ev.tupletStart = true; if (t.attrs.type === 'stop') ev.tupletStop = true; });
             if (kid(nt, 'fermata')) ev.fermata = true;
-            kids(nt, 'articulations').forEach(function (a) { a.children.forEach(function (x) { ev.artic.push(x.name); }); });
-            kids(nt, 'ornaments').forEach(function (o) { o.children.forEach(function (x) { if (x.name !== 'accidental-mark') ev.orn = ev.orn || x.name; }); });
+            kids(nt, 'articulations').forEach(function (a) { a.children.forEach(function (x) { if (x.name === 'breath-mark' || x.name === 'caesura') ev.breath = x.name; else { ev.artic.push(x.name === 'spiccato' ? 'staccatissimo' : x.name); if (!/^(staccato|staccatissimo|spiccato|accent|strong-accent|tenuto|detached-legato)$/.test(x.name)) omit(m, OMIT_ES[x.name] || 'signo «' + x.name + '»'); } }); });
+            kids(nt, 'ornaments').forEach(function (o) { o.children.forEach(function (x) {
+              if (x.name === 'accidental-mark') { omit(m, 'alteración de un adorno'); return; }
+              if (x.name === 'wavy-line') return; // la línea que sigue al trino
+              if (x.name === 'tremolo') {
+                var tn = parseInt(x.text, 10) || 3, tt = x.attrs.type || 'single';
+                if (tt === 'start' || tt === 'stop') { ev.alt = tt; ev.tremN = tn; } else ev.trem = tn;
+                return;
+              }
+              if (!ev.orn && ORN_CELLS[x.name]) { ev.orn = x.name; if (x.attrs.long === 'yes') ev.ornLong = true; } else omit(m, OMIT_ES[x.name] || (ORN_CELLS[x.name] ? 'segundo adorno de una nota' : 'adorno «' + x.name + '»'));
+            }); });
+            kids(nt, 'glissando').concat(kids(nt, 'slide')).forEach(function (g) { if (g.attrs.type === 'start') ev.gliss = true; });
+            if (kid(nt, 'non-arpeggiate')) omit(m, 'corchete de acorde sin arpegiar');
             kids(nt, 'technical').forEach(function (te2) {
               if (pitch) addFingers(pitch, te2);
+              te2.children.forEach(function (x) {
+                if (x.name === 'up-bow' || x.name === 'down-bow') ev.bow = x.name;
+                else if (x.name === 'harmonic' && kid(x, 'artificial')) ev.harm = true;
+                else if (x.name === 'harmonic' || x.name === 'open-string') ev.openS = true;
+                else if (!/^(fingering|pluck|string|fret)$/.test(x.name)) omit(m, OMIT_ES[x.name] || 'signo «' + x.name + '»');
+              });
               kids(te2, 'pluck').forEach(function (fg) { if (pitch) pitch.pluck = fg.text.trim(); });
               if (!kid(te2, 'fret')) kids(te2, 'string').forEach(function (fg) { if (pitch) pitch.string = fg.text.trim(); }); // con traste es tablatura, no un número de cuerda
             });
-            if (kid(nt, 'arpeggiate')) ev.arpeggio = true;
+            var ap = kid(nt, 'arpeggiate'); if (ap) ev.arpeggio = ap.attrs.direction === 'down' ? 'down' : true;
           });
           var ly = kids(c, 'lyric').filter(function (l) { return (l.attrs.number || '1') === '1' || !l.attrs.number; })[0] || kids(c, 'lyric')[0];
           if (ly) {
@@ -3256,6 +3328,8 @@ var M2B = (function () {
             if (!tx.length) return;
             (ev.verses = ev.verses || {})[l.attrs.number || '1'] = { text: tx.join('‿'), syllabic: sy[0] || 'single', last: sy[sy.length - 1] || sy[0] || 'single', extend: !!kid(l, 'extend') };
           });
+          // trémolo de alternancia sin <time-modification>: el valor escrito es el doble del que dura
+          if (ev.alt && !tmod) ev.type = { half: 'whole', quarter: 'half', eighth: 'quarter', '16th': 'eighth', '32nd': '16th' }[ev.type] || ev.type;
           // when the type is missing, derive it from the duration
           if (!ev.type && !ev.measureRest) {
             var q = dur / divisions;
@@ -3287,6 +3361,7 @@ var M2B = (function () {
       m.divisions = divisions; m.key = key; m.time = time; m.length = maxPos / divisions;
       measures.push(m);
     });
+    placePedals(measures, staves);
     var perc = Object.keys(clefs).some(function (k) { return /^percussion/i.test(clefs[k]); }) ||
       measures.some(function (m) { return m.events.some(function (e) { return e.pitches && e.pitches.some(function (q) { return q.unpitched; }); }); });
     return { name: info.name, abbr: info.abbr, staves: staves, clefs: clefs, measures: measures, percussion: perc, instruments: info.instruments || {} };
@@ -3307,6 +3382,55 @@ var M2B = (function () {
   // mano derecha de la guitarra: p, i, m, a, c (otras letras simples), x (meñique, ch en tinta)
   var RH_CELL = { p: D('1234'), i: D('24'), m: D('134'), a: D('1'), c: D('14'), x: D('1346'), ch: D('1346'), e: D('15') };
   var STRING_CELL = { 1: D('1'), 2: D('12'), 3: D('123'), 4: D('2'), 5: D('13'), 6: D('23'), 7: D('3') };
+  // adornos de la Tabla 11 y trémolos de la Tabla 7 del Nuevo Manual Internacional
+  var ORN_CELLS = { 'trill-mark': ['235'], mordent: ['5', '235', '123'], 'inverted-mordent': ['5', '235'], turn: ['6', '256'], 'inverted-turn': ['6', '256', '123'], 'delayed-turn': ['256'], 'delayed-inverted-turn': ['256', '123'] };
+  var TREM_BEAMS = { eighth: 1, '16th': 2, '32nd': 3, '64th': 4 };
+  var OMIT_ES = { 'harp-pedals': 'pedales del arpa', damp: 'apagado', 'damp-all': 'apagado', scordatura: 'scordatura', 'accordion-registration': 'registro de acordeón', percussion: 'dibujo de percusión', 'string-mute': 'sordina',
+    scoop: 'entrada desde abajo (scoop)', plop: 'entrada desde arriba (plop)', doit: 'salida hacia arriba (doit)', falloff: 'caída (falloff)', stress: 'apoyo', unstress: 'sin apoyo', 'soft-accent': 'acento suave',
+    'vertical-turn': 'grupeto vertical', shake: 'trino prolongado (shake)', schleifer: 'schleifer', haydn: 'adorno de Haydn', 'thumb-position': 'posición de pulgar', 'double-tongue': 'doble golpe de lengua', 'triple-tongue': 'triple golpe de lengua',
+    stopped: 'sonido tapado', 'snap-pizzicato': 'pizzicato Bartók', 'hammer-on': 'ligado ascendente (hammer-on)', 'pull-off': 'ligado descendente (pull-off)', bend: 'estirado de cuerda (bend)', tap: 'tapping', heel: 'talón del pedal', toe: 'punta del pedal', fingernails: 'uñas', 'brass-bend': 'inflexión', smear: 'smear', golpe: 'golpe', hole: 'digitación de viento', arrow: 'flecha', handbell: 'campanas de mano' };
+  function omit(m, name) { (m.omitted = m.omitted || []).push(name); }
+  // pedal del piano (BANA 29.10): pisar 126-14 delante de la nota o silencio, levantar 16-14 detrás; mejor en la parte de la mano izquierda
+  function placePedals(measures, staves) {
+    var list = [];
+    measures.forEach(function (m, mi) { (m.pedals || []).forEach(function (d, k) { list.push({ mi: mi, at: d.at, type: d.type, k: k }); }); });
+    list.sort(function (a, b) { return a.mi - b.mi || a.at - b.at || (a.type === 'stop' ? 0 : 1) - (b.type === 'stop' ? 0 : 1); });
+    // levantar y pisar en el mismo punto: un solo signo de cambio
+    list = list.filter(function (d, k) { var q = list[k + 1]; if (d.type === 'stop' && q && q.mi === d.mi && Math.abs(q.at - d.at) < 1e-6 && q.type !== 'stop') { q.type = 'change'; return false; } return true; });
+    function voiceOf(m, st) {
+      var es = m.events.filter(function (e) { return e.staff === st && !e.grace && !e.hidden; });
+      if (!es.length) return [];
+      var v = es.map(function (e) { return e.voice; }).sort(function (a, b) { return (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0); })[0];
+      return es.filter(function (e) { return e.voice === v; }).sort(function (a, b) { return a.onset - b.onset; });
+    }
+    function pick(d, st, near) {
+      var mi = d.mi, at = d.at;
+      if (d.type === 'stop') {
+        if (at < 1e-6 && mi > 0) { mi--; at = Infinity; } // al empezar el compás: detrás de la última nota del anterior
+        var c = voiceOf(measures[mi], st).filter(function (e) { return e.onset < at - 1e-6; }).pop();
+        return c && (near || at === Infinity || Math.abs(c.onset + c.dur - at) < 1e-6) ? c : null;
+      }
+      var s = voiceOf(measures[mi], st).filter(function (e) { return e.onset >= at - 1e-6; })[0];
+      return s && (near || Math.abs(s.onset - at) < 1e-6) ? s : null;
+    }
+    // todos los signos de un compás en la misma mano si se puede: la izquierda o, si allí no coinciden con las notas, la derecha
+    var home = {};
+    list.forEach(function (d) { (home[d.mi] = home[d.mi] || []).push(d); });
+    Object.keys(home).forEach(function (k) {
+      var ds = home[k], best = staves;
+      for (var st = staves; st >= 1; st--) if (ds.every(function (d) { return pick(d, st); })) { best = st; break; }
+      home[k] = best;
+    });
+    list.forEach(function (d) {
+      var order = [home[d.mi]], ev = null, near = false;
+      for (var q = staves; q >= 1; q--) if (q !== order[0]) order.push(q);
+      order.some(function (st) { return (ev = pick(d, st)); });
+      if (!ev) near = order.some(function (st) { return (ev = pick(d, st, true)); });
+      if (!ev) { omit(measures[d.mi], 'signo de pedal'); return; }
+      if (near) measures[d.mi].pedalNear = true;
+      if (d.type === 'stop') ev.pedalUp = true; else ev.pedalDown = d.type;
+    });
+  }
   function rhCell(t) { var m = t && /^(ch|[pimacxe])/i.exec(String(t).trim()); return m ? RH_CELL[m[1].toLowerCase()] || 0 : 0; } // «p - - -»: la letra, sin la línea de continuación
   function numberCells(n) { return [NUMSIGN].concat(String(n).split('').map(function (c) { return UPPER[+c]; })); }
 
@@ -3356,6 +3480,7 @@ var M2B = (function () {
     });
   }
   function fingerCells(f) {
+    if (f === '0') return [D('13')]; // cuerda al aire (Tablas 8 B y 17 D)
     if (FINGER[f]) return [FINGER[f]];
     if (!/^[1-5](?:[-\/][1-5])+$/.test(f || '')) return [];
     var c = []; String(f).split(/(?=[-\/])/).forEach(function (x) { if (x[0] === '-') c.push(D('14')); c.push(FINGER[x.replace(/^[-\/]/, '')]); });
@@ -3364,7 +3489,7 @@ var M2B = (function () {
   // ¿este texto de la tinta va en braille? (no las posiciones de cejilla «VII», ni letras o números sueltos)
   function musicText(t) {
     t = String(t || '').replace(/\s+/g, ' ').trim();
-    if (posMark(t) || /^[IVXLC]+[ab]?$/.test(t)) return '';
+    if (t === '𝄋' || t === '𝄌' || posMark(t) || /^[IVXLC]+[ab]?$/.test(t)) return '';
     if (!/[A-Za-zÀ-ÿ]{2,}/.test(t) && !/^(?:D\.\s?[CS]\.?|a)$/i.test(t)) return '';
     return t;
   }
@@ -3496,6 +3621,12 @@ var M2B = (function () {
           if (!cm.used && cm.at <= (ev.onset || 0) + 1e-9) { cm.used = true; c = c.concat(cm.cells); clefEnd = c.length; ctx.prev = null; }
         });
         // textos: los largos van aparte, separados por espacios; a mitad de compás, tras el guion musical (10-9)
+        // segno y coda: entre espacios (Tabla 9; BANA 20.1)
+        (ev.signs || []).forEach(function (g) {
+          if (ei > 0 || vi > 0) atoms.push({ cells: [D('5'), SPACE], ev: ev, lead: true });
+          atoms.push({ cells: (g === 'coda' ? [D('346'), D('123')] : [D('346')]).concat([SPACE]), ev: ev, word: true });
+          ctx.prev = null;
+        });
         (ev.texts || []).filter(function (t) { return !shortText(t, opts); }).forEach(function (t) {
           var ws = wordRows(t, opts.table || 'es'); if (!ws.length) return;
           ws[0].unshift(D('345')); ws[ws.length - 1].push(D('345'));
@@ -3507,6 +3638,7 @@ var M2B = (function () {
           wordRows(t, opts.table || 'es').forEach(function (w) { c.push(D('345')); c = c.concat(w); });
           dynEnd = c[c.length - 1] === DOT ? -1 : c.length; ctx.prev = null;
         });
+        if (ev.pedalDown) { if (ev.pedalDown === 'change') c.push(D('16')); c.push(D('126'), D('14')); ev.pedDone = true; }
         // dynamics and hairpins before the note
         ev.dyn.forEach(function (d) {
           ctx.prev = null; // la nota que sigue a una indicación con signo de palabra lleva signo de octava (10-3 y 10-12)
@@ -3526,23 +3658,27 @@ var M2B = (function () {
         // posición o traste, después de los matices y delante del signo de cuerda (Manual Internacional 17-8 y 17-10; BANA 26.6)
         if (ev.posMark) { c = c.concat(posCells(ev.posMark)); dynEnd = ev.posMark.line ? -1 : c.length; ctx.prev = null; }
         // tuplets
-        if (ev.tmod && (ev.tupletStart || tupLeft <= 0) && ev.tmod.actual) {
+        if (ev.tmod && !ev.alt && (ev.tupletStart || tupLeft <= 0) && ev.tmod.actual) {
           if (ev.tmod.actual === 3 && ev.tmod.normal === 2) c.push(D('23'));
           else { c.push(D('456')); String(ev.tmod.actual).split('').forEach(function (dg) { c.push(LOWER[+dg]); }); c.push(D('3')); }
           tupLeft = ev.tmod.actual;
         }
-        if (ev.tmod) tupLeft--;
+        if (ev.tmod && !ev.alt) tupLeft--;
         if (ev.kind === 'rest') {
           if (dynEnd >= 0) c.push(DOT); // los silencios tienen puntos 1 o 3
           c.push(ev.measureRest ? REST.whole : REST[ev.type] || REST.quarter);
           for (var dr = 0; dr < ev.dots; dr++) c.push(DOT);
           if (ev.fermata) c.push(D('126'), D('123'));
+          if (ev.pedalUp) { c.push(D('16'), D('14')); ev.pedDone = true; }
           if (clefEnd >= 0 && c[clefEnd] & 7) c.splice(clefEnd, 0, DOT); // regla 2-4
           atoms.push({ cells: c, ev: ev });
           return;
         }
         // grace notes
         if (ev.grace) { if (ev.grace === 'short') c.push(D('26')); else c.push(D('5'), D('26')); /* Tabla 11: corta 26, larga 5-26 */ }
+        // orden (BANA 22.1): arco, arpegio, picado, acento, tenuto y los demás signos
+        if (ev.bow) c.push(D('126'), D(ev.bow === 'up-bow' ? '3' : '12'));
+        if (ev.arpeggio) { c.push(D('345'), D('13')); if (ev.arpeggio === 'down') c.push(D('13')); }
         // articulations (before the note)
         var dotLine = ev.artic.indexOf('detached-legato') >= 0 || (ev.artic.indexOf('staccato') >= 0 && ev.artic.indexOf('tenuto') >= 0); // punto y línea: mezzo-staccato (Tabla 10)
         if (dotLine) c.push(D('5'), D('236'));
@@ -3551,11 +3687,8 @@ var M2B = (function () {
         if (ev.artic.indexOf('accent') >= 0) c.push(D('46'), D('236'));
         if (ev.artic.indexOf('strong-accent') >= 0) c.push(D('56'), D('236')); // martellato
         if (ev.artic.indexOf('tenuto') >= 0 && !dotLine) c.push(D('456'), D('236'));
-        if (ev.arpeggio) c.push(D('345'), D('13'));
-        if (ev.orn === 'trill-mark') c.push(D('235'));
-        else if (ev.orn === 'mordent') c.push(D('5'), D('235'), D('123'));
-        else if (ev.orn === 'inverted-mordent') c.push(D('5'), D('235'));
-        else if (ev.orn === 'turn') c.push(D('6'), D('256'));
+        if (ORN_CELLS[ev.orn]) ORN_CELLS[ev.orn].forEach(function (x, k) { c.push(D(k === 0 && ev.ornLong && x === '5' ? '56' : x)); });
+        if (ev.harm) c.push(D('16'), D('123')); // armónico artificial
         // written note: top of the chord going down, bottom going up
         var ps = ev.pitches.slice().sort(function (a, b) { return diat(a) - diat(b) || a.alter - b.alter; });
         // la misma nota escrita dos veces en un acorde: una sola (dos intervalos iguales seguidos serían un intervalo duplicado)
@@ -3574,6 +3707,7 @@ var M2B = (function () {
         c.push(STEP_DOTS[main.step] | (VAL_ADD[vt] != null ? VAL_ADD[vt] : VAL_ADD.quarter));
         for (var dd = 0; dd < ev.dots; dd++) c.push(DOT);
         c = c.concat(fingerCells(main.finger));
+        if (ev.openS && !main.finger) c.push(D('13')); // cuerda al aire o armónico natural: detrás de la nota (BANA 25.7)
         // ligadura de una sola nota del acorde: el signo va detrás de esa nota o de su intervalo (no al final del acorde)
         var tiedAll = ev.pitches.length > 1 && ev.pitches.every(function (p) { return p.tieStart; });
         var tieEach = ev.pitches.length > 1 && !tiedAll && ev.pitches.some(function (p) { return p.tieStart; });
@@ -3590,6 +3724,11 @@ var M2B = (function () {
           c = c.concat(fingerCells(p.finger));
           if (tieEach && p.tieStart) c.push(D('4'), D('14'));
         }
+        // trémolo: detrás de la nota, su digitación y sus intervalos (BANA 14.2 y 14.3)
+        if (ev.trem || ev.alt === 'start') {
+          var tz = (ev.trem || ev.tremN) + (TREM_BEAMS[ev.type] || 0), tc = (ev.trem ? ['12', '123', '2', '13', '3'] : ['12', '123', '2', '1', '3'])[tz - 1];
+          if (tc) c.push(D(ev.trem ? '45' : '46'), D(tc)); else ev.lost = 'trémolo';
+        }
         if (ev.fermata) c.push(D('126'), D('123'));
         // ties: one note or the whole chord
         var tied = ev.pitches.filter(function (p) { return p.tieStart; });
@@ -3599,11 +3738,16 @@ var M2B = (function () {
         slurOpen += ev.slurStart - ev.slurStop;
         if (slurOpen < 0) slurOpen = 0;
         if (slurOpen > 0 && !tied.length) c.push(D('14'));
+        if (ev.gliss) c.push(D('4'), D('1'));
+        var brk = false; // respiración 345-2, cesura 6-34: detrás de la nota (BANA 22.2)
+        if (ev.breath === 'breath-mark') { c.push(D('345'), D('2')); brk = true; }
+        else if (ev.breath === 'caesura') { if (main.oct < 6) { c.push(D('6'), D('34')); brk = true; } else ev.lost = 'cesura'; }
+        if (ev.pedalUp) { c.push(D('16'), D('14')); ev.pedDone = true; }
         if (clefEnd >= 0 && c[clefEnd] & 7) { c.splice(clefEnd, 0, DOT); if (octAt >= clefEnd) octAt++; if (dynEnd >= clefEnd) dynEnd++; marks.forEach(function (mk) { if (mk.at >= clefEnd) mk.at++; }); } // regla 2-4
         // matiz escrito con letras (345 + p, f…) seguido de un signo que podría leerse como otra letra: punto 3 para separarlos
         if (dynEnd >= 0 && dynEnd < c.length && c[dynEnd] & 7) { c.splice(dynEnd, 0, DOT); if (octAt >= dynEnd) octAt++; marks.forEach(function (mk) { if (mk.at >= dynEnd) mk.at++; }); }
         atoms.push({ cells: c, ev: ev, main: main, octAt: octAt, hasOct: hasOct, marks: marks });
-        ctx.prev = main;
+        ctx.prev = brk ? null : main;
         if (ev.posEnd) { c.push(D('345'), D('3')); ctx.prev = null; } // fin de la línea de posición
       });
       ctx['slur' + vi] = slurOpen;
@@ -3733,6 +3877,7 @@ var M2B = (function () {
         L.add(textCells(part.name || ('Parte ' + (pi + 1)), table));
       }
       renderPart(part, L, opts, warnings, pi);
+      reportOmitted(part, warnings, multiPart);
     });
     var pages = L.pages();
     var nl = opts.newline || '\r\n';
@@ -3751,6 +3896,21 @@ var M2B = (function () {
   var ES_OUT = function (d) { return (typeof B2M !== 'undefined' && B2M.esChar(d)) || '?'; };
   var NABCC_OUT = function (d) { return (typeof B2M !== 'undefined' && B2M.NABCC[d]) || '?'; };
 
+  // aviso con todo lo que estaba en la tinta y no tiene signo escrito en el braille
+  function reportOmitted(part, warnings, multi) {
+    var n = {}, where = {}, near = [], order = [];
+    function add(t, m) { if (!n[t]) { n[t] = 0; where[t] = []; order.push(t); } n[t]++; if (m && where[t].indexOf(m.number) < 0) where[t].push(m.number); }
+    part.measures.forEach(function (m) {
+      (m.omitted || []).forEach(function (t) { add(t, m); });
+      m.events.forEach(function (e) { if (e.lost) add(e.lost, m); if ((e.pedalDown || e.pedalUp) && !e.pedDone) add('signo de pedal', m); });
+      if (m.pedalNear) near.push(m.number);
+    });
+    (part.signsLost || []).forEach(function (t) { add(t, null); });
+    function ms(l) { return l.length ? (l.length === 1 ? ' (compás ' : ' (compases ') + l.slice(0, 8).join(', ') + (l.length > 8 ? '…' : '') + ')' : ''; }
+    var pre = multi && part.name ? 'Parte «' + part.name + '»: ' : '';
+    if (order.length) warnings.push({ msg: pre + 'signos de la partitura que no se escribieron en el braille: ' + order.map(function (t) { return t + (n[t] > 1 ? ', ' + n[t] + ' veces' : '') + ms(where[t]); }).join('; ') + '.' });
+    if (near.length) warnings.push({ msg: pre + 'algunos signos de pedal caen a mitad de una nota; se escribieron junto a la nota más cercana' + ms(near) + '.' });
+  }
   function renderPart(part, L, opts, warnings, pi) {
     var table = opts.table || 'es', W = L.w, printPage = 0;
     // home staff of each voice (cross-staff notes stay with their voice)
@@ -3803,10 +3963,18 @@ var M2B = (function () {
     }
     // los demás textos: títulos de sección, en su renglón; el resto, dentro de la música
     placePositions(part, warnings);
+    var signsLost = part.signsLost = [];
+    part.measures.forEach(function (mx) { mx.events.forEach(function (e) { e.signs = null; }); });
     part.measures.forEach(function (mx, mk) {
-      mx.section = null; mx.events.forEach(function (e) { e.texts = null; e.textsEnd = null; });
+      mx.section = null; mx.events.forEach(function (e) { e.texts = null; e.textsEnd = null;  });
       var seen = {};
       (mx.dirs || []).forEach(function (d) {
+        if (d.sign) {
+          var se = d.ev, nx = part.measures[mk + 1];
+          if (d.end) { se = nx && nx.events.filter(function (e) { return !e.grace; }).sort(function (a, b) { return a.onset - b.onset || (parseInt(a.voice, 10) || 0) - (parseInt(b.voice, 10) || 0); })[0]; }
+          if (se) { se.signs = se.signs || []; if (se.signs.indexOf(d.sign) < 0) se.signs.push(d.sign); } else signsLost.push(d.sign === 'coda' ? 'signo de coda' : 'signo de segno');
+          return;
+        }
         var t = musicText(d.text); if (!t || seen[t + d.at]) return; seen[t + d.at] = 1;
         if (mk === 0 && !d.at && wtext && (d === w0 || d.tempo || t.indexOf(wtext) === 0)) return;
         if (!d.at && mk > 0 && SECTION_RE.test(t)) { mx.section = t; return; }
