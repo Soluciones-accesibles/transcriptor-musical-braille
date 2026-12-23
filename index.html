@@ -1938,9 +1938,9 @@ var B2M = (function () {
         }
         if (opts.guitar && d === 16 && d1 === 2) { i += 2; continue; } // 5,2 (breath / comma) — no effect on the reading
         if (opts.guitar && d === 9) { i++; continue; } // loose slur sign
-        // grace notes: 5,26 short (acciaccatura), 26 long (appoggiatura)
-        if (d === 16 && d1 === 34) { grace = mode0 === 'es' ? 'maybe' : 'short'; i += 2; continue; }
-        if (d === 34 && d1 !== null && (isNoteCell(d1) || OCT_SINGLE.hasOwnProperty(d1) || d1 === SHARP || d1 === FLAT || d1 === NATURAL)) { grace = 'long'; i++; continue; }
+        // notas de adorno (Tabla 11 del Manual Internacional): 26 corta (con barra), 5-26 larga
+        if (d === 16 && d1 === 34) { grace = mode0 === 'es' ? 'maybe' : 'long'; i += 2; continue; }
+        if (d === 34 && d1 !== null && (isNoteCell(d1) || OCT_SINGLE.hasOwnProperty(d1) || d1 === SHARP || d1 === FLAT || d1 === NATURAL)) { grace = 'short'; i++; continue; }
         // guitar: dots 56,14 after a grace note (link to the main note) — no effect on the reading
         if (opts.guitar && d === 48 && d1 === 9) { i += 2; continue; }
         // music parentheses (6,3): editorial sign, e.g. (mordent)
@@ -2331,7 +2331,7 @@ var B2M = (function () {
               resolveVoice(ng, target, gc2);
               if (gc2.strict) v.forEach(function (e) { if (e.grace === 'maybe') delete e.grace; });
             }
-            v.forEach(function (e) { if (e.grace === 'maybe') e.grace = 'short'; });
+            v.forEach(function (e) { if (e.grace === 'maybe') e.grace = 'long'; });
           }
           if (target && v.some(function (e) { return e.graceMaybe; })) {
             var hc = { beat: beat, warnings: [], edge: false, n: 0, label: '' }; resolveVoice(v.map(clone), target, hc);
@@ -2339,9 +2339,9 @@ var B2M = (function () {
             var nts = v.filter(function (e) { return e.kind === 'note'; });
             var run2 = nts.some(function (e, k) { return e.graceMaybe && nts[k + 1] && nts[k + 1].graceMaybe; });
             if (!hc.strict || run2) {
-              var hg = v.map(function (e) { var c = clone(e); if (c.graceMaybe) c.grace = 'short'; return c; }), hc2 = { beat: beat, warnings: [], edge: false, n: 0, label: '' };
+              var hg = v.map(function (e) { var c = clone(e); if (c.graceMaybe) c.grace = 'long'; return c; }), hc2 = { beat: beat, warnings: [], edge: false, n: 0, label: '' };
               resolveVoice(hg, target, hc2);
-              if (hc2.strict) v.forEach(function (e) { if (e.graceMaybe) e.grace = 'short'; });
+              if (hc2.strict) v.forEach(function (e) { if (e.graceMaybe) e.grace = 'long'; });
             }
           }
           resolveVoice(v, target, { beat: beat, warnings: s.warnings, line: fe ? fe.line : m.line, col: fe ? fe.col : 1, n: s.pickup ? i : i + 1, edge: i === 0 || i === count - 1 || ((s.pickup || m.ending || (st.measures[i - 1] && st.measures[i - 1].ending)) && (m.barRight === 'repeat' || m.barRight === 'final')), label: staffLabel(n, staffNums.length, s) + (multiV ? ', voz ' + (vi + 1) : '') });
@@ -3542,12 +3542,15 @@ var M2B = (function () {
           return;
         }
         // grace notes
-        if (ev.grace) { if (ev.grace === 'short') c.push(D('5'), D('26')); else c.push(D('26')); }
+        if (ev.grace) { if (ev.grace === 'short') c.push(D('26')); else c.push(D('5'), D('26')); /* Tabla 11: corta 26, larga 5-26 */ }
         // articulations (before the note)
-        if (ev.artic.indexOf('staccato') >= 0) c.push(D('236'));
+        var dotLine = ev.artic.indexOf('detached-legato') >= 0 || (ev.artic.indexOf('staccato') >= 0 && ev.artic.indexOf('tenuto') >= 0); // punto y línea: mezzo-staccato (Tabla 10)
+        if (dotLine) c.push(D('5'), D('236'));
+        else if (ev.artic.indexOf('staccato') >= 0) c.push(D('236'));
         if (ev.artic.indexOf('staccatissimo') >= 0) c.push(D('6'), D('236'));
-        if (ev.artic.indexOf('accent') >= 0 || ev.artic.indexOf('strong-accent') >= 0) c.push(D('46'), D('236'));
-        if (ev.artic.indexOf('tenuto') >= 0) c.push(D('456'), D('236'));
+        if (ev.artic.indexOf('accent') >= 0) c.push(D('46'), D('236'));
+        if (ev.artic.indexOf('strong-accent') >= 0) c.push(D('56'), D('236')); // martellato
+        if (ev.artic.indexOf('tenuto') >= 0 && !dotLine) c.push(D('456'), D('236'));
         if (ev.arpeggio) c.push(D('345'), D('13'));
         if (ev.orn === 'trill-mark') c.push(D('235'));
         else if (ev.orn === 'mordent') c.push(D('5'), D('235'), D('123'));
