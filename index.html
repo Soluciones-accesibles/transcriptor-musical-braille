@@ -1531,6 +1531,7 @@ var B2M = (function () {
       var pw = st.pendWords, run = []; st.pendWords = null;
       function out() { if (run.length) push(st, { kind: 'dyn', words: true, text: run.join(' '), line: ln }, ln); run = []; }
       pw.forEach(function (w) {
+        if (w === '𝄋' || w === '𝄌') { out(); run.push(w); out(); return; }
         if (typeof w === 'string') { run.push(w); return; }
         out(); if (st.posOpen) push(st, { kind: 'dyn', words: true, text: '', bracket: 'stop', line: ln }, ln);
         st.posOpen = !!w.cont; push(st, { kind: 'dyn', words: true, text: w.pos, bracket: w.cont ? 'start' : null, line: ln }, ln);
