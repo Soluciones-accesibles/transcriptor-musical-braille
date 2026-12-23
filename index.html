@@ -1559,7 +1559,7 @@ var B2M = (function () {
         while (j < n && UPPER_DIGIT.hasOwnProperty(cells[j].d)) { num += UPPER_DIGIT[cells[j].d]; j++; }
         var nx = cells[j] ? cells[j].d : null;
         var isSig = !lower && (LOWER_DIGIT.hasOwnProperty(nx) || nx === SHARP || nx === FLAT);
-        if (num && !isSig) {
+        if (num && !isSig && !(nx === NUM && mode0 === 'es')) { // «⠼⠃⠼⠁» no es un número de compás: retrocede dos y repite uno
           pendingNumber = parseInt(num, 10); i = j;
           // «17'» al margen: la línea continúa el compás 17, dividido en la línea anterior
           if (nx === DOT && (j + 1 >= n || cells[j + 1].d === 0)) { i = j + 1; if (cur.cur) { continued = true; pendingNumber = null; } }
@@ -1615,7 +1615,7 @@ var B2M = (function () {
       var hyphenEnd = n >= 2 && cells[n - 1].d === 16 && cells[n - 2].d !== 0;
       var accEnd = (mode0 === 'ascii' || mode0 === 'es') && !opts.guitar && n >= 2 && ((cells[n - 2].d === FLAT && cells[n - 1].d === HAND) || (n >= 3 && cells[n - 3].d === FLAT && cells[n - 2].d === HAND && cells[n - 1].d === DOT));
       var end = hyphenEnd ? n - 1 : n;
-      var triplet = continued && cur.carry ? cur.carry.t : 0, tupN = continued && cur.carry ? cur.carry.n : 3, forced = null, orn = null, paren = false, ornEd = false, pendingString = null, grace = null, artic = null, phraseOpen = false;
+      var triplet = continued && cur.carry ? cur.carry.t : 0, tupN = continued && cur.carry ? cur.carry.n : 3, forced = null, orn = null, paren = false, ornEd = false, pendingString = null, pendingRh = null, grace = null, artic = null, phraseOpen = false;
 
       var firstSeg = continued;
       while (i < end) {
@@ -1647,6 +1647,11 @@ var B2M = (function () {
           }
           if (d === 8 && d1 === 1) { i += 2; if (i < end && cells[i].d === 4) i++; continue; } // shift / glide
           if (d === 32 && d1 === 8 && d2 === 1) { i += 3; continue; } // end extended shift
+        }
+        // guitarra, ediciones españolas: digitación de la mano derecha delante de la nota: ⠡⠅ pulgar, ⠈⠇ índice, ⠐⠇ medio
+        // (deducida del Allegretto de Rodríguez Arenas; ninguna de esas segundas celdas puede ser una nota)
+        if (opts.guitar && mode0 === 'es' && ((d === NATURAL && d1 === 5) || ((d === 8 || d === 16) && d1 === 7)) && d2 !== null && d2 !== 0) {
+          pendingRh = d === NATURAL ? 'p' : d === 8 ? 'i' : 'm'; i += 2; continue;
         }
         // guitar: string numbers (146 + fingering-like cell) and right-hand fingering (56,23 + p i m a c x)
         if (opts.guitar && d === SHARP && STRING_NUM.hasOwnProperty(d1)) { pendingString = STRING_NUM[d1]; i += 2; continue; }
@@ -1996,6 +2001,7 @@ var B2M = (function () {
           if (grace === 'maybe' && cls === 3) { note.graceMaybe = true; grace = null; }
           if (grace) { note.grace = grace; grace = null; if (note.triplet) { note.triplet = false; triplet++; } }
           if (pendingString) { note.string = pendingString; pendingString = null; }
+          if (pendingRh) { note.rh = pendingRh; pendingRh = null; }
           if (triplet > 0) triplet--;
           var baseDia = oct * 7 + stepIdx;
           note.prevDia = cur.lastDia; note.prevOct = cur.lastOct;
@@ -2057,7 +2063,9 @@ var B2M = (function () {
         i++;
       }
       cur.carry = hyphenEnd ? { t: triplet, n: tupN } : null;
-      if ((hyphenEnd || accEnd) && cur.cur) cur.cur.continued = true;
+      // el renglón termina en el signo de separación de la cópula parcial (46,13): el compás sigue en el siguiente
+      var divEnd = opts.guitar && mode0 === 'es' && n >= 3 && cells[n - 2].d === 40 && cells[n - 1].d === 5;
+      if ((hyphenEnd || accEnd || divEnd) && cur.cur) cur.cur.continued = true;
       else closeMeasure(cur);
     });
 
@@ -2282,6 +2290,15 @@ var B2M = (function () {
         if (!m) continue;
         var time = lookup(s.timeAt, i), target = time ? time.beats * 768 / time.type : null;
         var beat = !time ? 192 : time.type === 8 && time.beats % 3 === 0 ? 288 : 768 / time.type;
+        // guitarra: si la obra empieza en anacrusa, el último compás dura lo que le falta a ella; se toma así cuando las figuras lo llenan
+        if (s.guitar && target && i > 1 && i === count - 1 && m.barRight === 'final' && st.measures[0]) {
+          var pk = Math.max.apply(null, st.measures[0].voices.map(function (v) { return v.reduce(function (t0, e) { return t0 + (e.kind === 'note' || e.kind === 'rest' ? e.ticks || 0 : 0); }, 0); }));
+          var mv = m.voices[0] || [], big = mv.reduce(function (t0, e) { return t0 + (e.kind === 'note' || e.kind === 'rest' ? eventTicks(e, e.forced === 'small' ? SMALL[e.cls] : BIG[e.cls]) : 0); }, 0);
+          if (pk > 0 && pk < target - 0.5 && Math.abs(big - target) > 0.5) {
+            var wl = [], cl = { beat: beat, warnings: wl, edge: false, n: 0, label: '' }, tl = resolveVoice(mv.map(clone), target - pk, cl);
+            if (!wl.length && Math.abs(tl - (target - pk)) < 0.01) target -= pk;
+          }
+        }
         var multiV = m.voices.filter(function (v) { return v.length; }).length > 1;
         var done = {}; // figuras ya decididas en las voces anteriores del compás
         m.voices.forEach(function (v, vi) {
