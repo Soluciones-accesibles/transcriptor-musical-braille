@@ -20,6 +20,8 @@ Copia facsimilar (Formato): cada sistema de la tinta empieza una sección en bra
 
 Interfaz: una sola partitura abierta, con barra de menús (Alt o F10): Archivo (abrir cualquier formato, guardar braille y exportar), Edición, Formato, Ver, Reproducir y Ayuda.
 
+Idiomas: español, inglés y portugués de Brasil (Ver › Idioma de la aplicación). El braille de los títulos y la letra sigue el idioma de la aplicación o el que se elija en Formato › Braille del texto. Las traducciones están en `index.html`, en el bloque `I18N`: cada texto en español es la clave.
+
 Estado: en desarrollo, publicado para pruebas.
 
 Usar en línea: https://soluciones-accesibles.github.io/transcriptor-musical-braille/ (también se puede descargar el archivo `index.html` y abrirlo directamente en Chrome o Edge, sin conexión).
