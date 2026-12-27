@@ -24,7 +24,7 @@ Idiomas: español, inglés, portugués de Brasil, francés, italiano, catalán, 
 
 Estado: en desarrollo, publicado para pruebas.
 
-Usar en línea: https://soluciones-accesibles.github.io/transcriptor-musical-braille/ (también se puede descargar el archivo `index.html` y abrirlo directamente en Chrome o Edge, sin conexión).
+Usar en línea: https://solucionesaccesibles.app/transcriptor-musical-braille/ (también se puede descargar el archivo `index.html` y abrirlo directamente en Chrome o Edge, sin conexión).
 
 En desarrollo (`fuente/`): modo libro (separa texto y ejemplos musicales de un libro braille, con la digitación p i m a en líneas aparte) y exportación a MuseScore (.mscz). Todavía no están en la página.
 
