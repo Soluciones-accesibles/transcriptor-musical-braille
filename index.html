@@ -2430,7 +2430,7 @@ var B2M = (function () {
             var e = cells[p].d, e1 = p + 1 < end ? cells[p + 1].d : null;
             if (e === DOT) { note.dots = Math.min(2, note.dots + 1); p++; continue; }
             if (e === 8 && e1 === 9) { target.tie = true; p += 2; continue; }
-            if (e === 40 && e1 === 9) { note.tie = true; note.chord.forEach(function (x) { x.tie = true; }); p += 2; continue; }
+            if (e === 40 && e1 === 9) { note.tie = true; note.tieAll = true; note.chord.forEach(function (x) { x.tie = true; }); p += 2; continue; }
             if (e === 35 && e1 === 7) { note.fermata = true; p += 2; continue; }
             // trémolos: 45 y valor (repetición; duplicado, sigue en las notas siguientes), 46 y valor (alternancia con la nota siguiente)
             if (e === 24 && TREM_REP.hasOwnProperty(e1)) { note.trem = TREM_REP[e1]; p += 2; if (p < end && cells[p].d === e1) { cur.tremDbl = note.trem; p++; } else cur.tremDbl = 0; continue; }
@@ -2477,7 +2477,7 @@ var B2M = (function () {
           if (cur.doubled) Object.keys(cur.doubled).forEach(function (iv) {
             if (seenIv[iv]) return;
             var tdia2 = baseDia + dir * (iv - 1);
-            note.chord.push({ step: ((tdia2 % 7) + 7) % 7, oct: Math.floor(tdia2 / 7), acc: +iv === 8 ? note.acc : null, tie: false, finger: null });
+            note.chord.push({ step: ((tdia2 % 7) + 7) % 7, oct: Math.floor(tdia2 / 7), acc: +iv === 8 ? note.acc : null, tie: !!note.tieAll, finger: null }); // la ligadura de acorde alcanza a los intervalos duplicados
           });
           push(cur, note, lineNo);
           i = p; continue;
