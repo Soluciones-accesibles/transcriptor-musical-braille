@@ -3442,7 +3442,7 @@ var B2M = (function () {
   Object.keys(ES_TABLE).forEach(function (ch) { if (/[^\x20-\x7e]/.test(ch)) return; if (!ES_BY_DOTS.hasOwnProperty(ES_TABLE[ch]) || /[a-z]/.test(ch)) ES_BY_DOTS[ES_TABLE[ch]] = ch; });
   function esChar(d) { return ES_BY_DOTS[d]; }
   function lyricSplit(text, mode) { return lyricSyllables(text, lyricLang(text, mode || 'es')); }
-  return { SECTION_RE: SECTION_RE, fingerXml: fingerXml, lyricSplit: lyricSplit, lyricLang: lyricLang, parse: parse, partsText: partsText, buildXML: buildXML, toUnicode: toUnicode, fromUnicode: fromUnicode, detectMode: detectMode, NABCC: NABCC, esChar: esChar, toText: function (line, mode) { return cellsToText(cellsOf(line, mode), mode); }, cells: function (line, mode) { return cellsOf(line, mode).map(function (c) { return c.d === null ? -1 : c.d; }); } };
+  return { staffLabel: staffLabel, SECTION_RE: SECTION_RE, fingerXml: fingerXml, lyricSplit: lyricSplit, lyricLang: lyricLang, parse: parse, partsText: partsText, buildXML: buildXML, toUnicode: toUnicode, fromUnicode: fromUnicode, detectMode: detectMode, NABCC: NABCC, esChar: esChar, toText: function (line, mode) { return cellsToText(cellsOf(line, mode), mode); }, cells: function (line, mode) { return cellsOf(line, mode).map(function (c) { return c.d === null ? -1 : c.d; }); } };
 })();
 
 
@@ -11282,9 +11282,12 @@ var PIANO = (function () {
     rdLiveT = setTimeout(function () { rdLive.textContent = text || ''; }, 30);
   }
   function nvdaRead() { return readMode && prefs.readVoice === 'nvda'; }
+  var lastHand = null; // pentagrama en que estaba la lectura: la mano se dice solo cuando cambia
   function readAtCaret(kind, pos) {
     if (pos == null) showMark(brl.selectionStart);
-    var r = readAt(pos == null ? brl.selectionStart : pos, kind);
+    var at = pos == null ? brl.selectionStart : pos, r = readAt(at, kind), hw = null;
+    try { hw = sheetMeasures().filter(function (x) { return at >= x.pos && at < x.end && x.m != null; })[0]; } catch (e) {}
+    if (hw && hw.st != null) { if (kind === 'measure' && r.measure && hw.st !== lastHand) { var hn = handName(hw.st); if (hn) r.text += ', ' + hn; } lastHand = hw.st; }
     if (r.evs.length) previewEvents(r.evs, r.measure); else stopPreview();
     // NVDA ya dice «en blanco» y «espacio» por su cuenta; repetirlo en la región viva lo deja escrito en la línea braille
     if (nvdaRead()) { if (/^(línea en blanco|fin de línea|espacio)$/.test(r.text)) { clearTimeout(rdLiveT); rdLive.textContent = ''; } else sayNvda(r.text); }
@@ -11355,20 +11358,20 @@ var PIANO = (function () {
       var q = res && res.pieces[D.pieceIdx] || res && res.pieces[0];
       if (q) cur = B2M.buildXML(q, { title: '' });
     }
-    function add(line, col, m) { (idx[line] = idx[line] || []).push({ col: col, m: m }); }
-    (cur && cur.play || []).forEach(function (ev) { if (ev.line && ev.col != null) add(ev.line, ev.col, ev.m); });
+    function add(line, col, m, st, own) { (idx[line] = idx[line] || []).push({ col: col, m: m, st: st, own: own }); }
+    (cur && cur.play || []).forEach(function (ev) { if (ev.line && ev.col != null) add(ev.line, ev.col, ev.m, ev.st); });
     var p = !D.book && res && (res.pieces[D.pieceIdx] || res.pieces[0]);
     if (p && p.staves) Object.keys(p.staves).forEach(function (sn) {
       (p.staves[sn].measures || []).forEach(function (m, mi) {
-        (m.voices || []).forEach(function (vc) { (vc || []).forEach(function (e) { if (e && e.line && e.col != null && (e.kind === 'note' || e.kind === 'rest')) add(e.line, e.col, mi + 1); }); });
+        (m.voices || []).forEach(function (vc) { (vc || []).forEach(function (e) { if (e && e.line && e.col != null && (e.kind === 'note' || e.kind === 'rest')) add(e.line, e.col, mi + 1, +sn, true); }); });
       });
     });
     var start = 0, prev = null;
     v.split('\n').forEach(function (text, li) {
       var known = idx[li + 1] || [], uni = B2M.toUnicode(text, tbl), row = [], re = /[^\s\u2800]+/g, x;
       while ((x = re.exec(uni))) {
-        var a = x.index, b = a + x[0].length, hit = known.filter(function (e) { return e.col - 1 >= a && e.col - 1 < b; })[0];
-        row.push({ pos: start + a, end: start + b, u: x[0], m: hit ? hit.m : null, skip: false });
+        var a = x.index, b = a + x[0].length, hits = known.filter(function (e) { return e.col - 1 >= a && e.col - 1 < b; }), hit = hits[0], own = hits.filter(function (e) { return e.own; })[0] || hit;
+        row.push({ pos: start + a, end: start + b, u: x[0], m: hit ? hit.m : null, st: own && own.st != null ? own.st : null, skip: false }); // st: pentagrama en que está escrita
       }
       if (known.length) row.forEach(function (w, i) {
         var before = row[i - 1], next = row.slice(i + 1).filter(function (y) { return y.m != null; })[0];
@@ -11382,12 +11385,20 @@ var PIANO = (function () {
         else if (before && before.skip && i > 1 && before.m === w.m) w.skip = true;
         else if (prev && (i === 0 || i === 1 && before.skip) && prev.m === w.m && /⠐$/.test(prev.u)) w.skip = true; // compás partido con guion
       });
+      row.forEach(function (w, i) { // repeticiones e indicaciones: la mano de la palabra anterior del renglón, o de la siguiente
+        if (w.st == null) w.st = i && row[i - 1].st != null ? row[i - 1].st : (row.slice(i + 1).filter(function (y) { return y.st != null; })[0] || {}).st;
+      });
       words = words.concat(row);
       if (known.length && row.length) prev = row[row.length - 1];
       start += text.length + 1;
     });
     measCache = { v: v, cur: D.current, k: D.pieceIdx, words: words, score: cur, piece: p || null };
     return words;
+  }
+  // nombre de la mano o la parte de un pentagrama; vacío si la partitura tiene uno solo
+  function handName(st) {
+    var pc = measCache && measCache.piece, nst = pc && pc.staves ? Object.keys(pc.staves).length : 0;
+    return st != null && nst > 1 ? B2M.staffLabel(st, nst, pc) : '';
   }
   function measureNumberAt(pos) {
     var w = null; try { w = sheetMeasures().filter(function (x) { return pos >= x.pos && pos < x.end; })[0]; } catch (e) {}
@@ -11431,11 +11442,14 @@ var PIANO = (function () {
     var stops; try { stops = sheetMeasures().filter(function (w) { return !w.skip; }); } catch (er) { return; }
     if (!stops.some(function (w) { return w.m != null; })) return; // sin música: como siempre, por palabras
     var right = e.key === 'ArrowRight', pos = right ? brl.selectionEnd : brl.selectionStart;
+    var from = stops.filter(function (w) { return w.pos <= pos && w.m != null; }).pop();
     var to = right ? stops.filter(function (w) { return w.pos > pos; })[0] : stops.filter(function (w) { return w.pos < pos; }).pop();
     e.preventDefault();
     var np = to ? to.pos : right ? brl.value.length : 0;
     brl.setSelectionRange(np, np); scrollCaret(np);
-    sayNvda(to && to.m != null ? F$("Compás {0}", to.m) : '');
+    // la mano o la parte, solo cuando cambia respecto de donde estaba el cursor
+    var hand = to && !(from && from.st === to.st) ? handName(to.st) : '';
+    sayNvda(to && to.m != null ? F$("Compás {0}", to.m) + (hand ? ', ' + hand : '') : '');
   });
   function setReadVoice(v, msg) {
     var was = readMode; if (was) setReadMode(false, true);
@@ -11446,7 +11460,7 @@ var PIANO = (function () {
     if (on && !D.current) { announce(T$('No hay ninguna partitura abierta.')); return; }
     if (on && playState !== 'idle') stopPlay();
     var nv = prefs.readVoice === 'nvda';
-    readMode = on; readIndex = null;
+    readMode = on; readIndex = null; lastHand = null;
     document.documentElement.toggleAttribute('data-reading', !!on); $('viewName').textContent = on ? T$('(vista de lectura)') : T$('(vista de edición)');
     if (on) {
       down = {}; chord = 0;
