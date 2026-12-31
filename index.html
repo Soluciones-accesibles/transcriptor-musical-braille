@@ -10494,6 +10494,8 @@ var PIANO = (function () {
     setEditor(r.text.replace(/\r\n/g, '\n').replace(/\n?\f/g, '\n').replace(/\n+$/, ''), o.table);
     // la lectura por compases y la reproducción salen del braille generado
     D.result = parseText();
+    // voces o instrumentos escritos uno debajo del otro: cada uno se lee como una pieza, pero son partes de la misma obra
+    D.voices = D.result.pieces.length > 1 && D.result.pieces.length === D.score.parts.length ? D.score.parts.map(function (q) { return q.name || ''; }) : null;
     D.pieceIdx = 0;
     D.chk = null;
     try { D.chk = M2B.check(D.score, r.text, o.table); } catch (e) {}
@@ -10588,7 +10590,7 @@ var PIANO = (function () {
     if (!many) return;
     R.pieces.forEach(function (p, k) {
       var o = document.createElement('option'); o.value = k;
-      o.textContent = R.book ? p.title + (p.bookItem && p.bookItem.page ? ', ' + BOOK.pageName(p.bookItem.page) : '') + ' (' + plural(p.measureCount, T$('compás'), T$('compases')) + ')' : (k + 1) + '. ' + metaOf(k).title + ' (' + plural(p.measureCount, T$('compás'), T$('compases')) + ')';
+      o.textContent = R.book ? p.title + (p.bookItem && p.bookItem.page ? ', ' + BOOK.pageName(p.bookItem.page) : '') + ' (' + plural(p.measureCount, T$('compás'), T$('compases')) + ')' : (k + 1) + '. ' + (D.voices && D.voices[k] || metaOf(k).title) + ' (' + plural(p.measureCount, T$('compás'), T$('compases')) + ')';
       sel.appendChild(o);
     });
     sel.value = D.pieceIdx;
@@ -11056,13 +11058,15 @@ var PIANO = (function () {
       var k = ev.line; (readIndex[k] = readIndex[k] || []).push(ev);
     });
     // notas y silencios de la lectura del braille, con su lugar en la hoja (para decirlos)
-    var p = !D.book && D.result && D.result.pieces[D.pieceIdx];
-    if (p && p.staves) Object.keys(p.staves).forEach(function (sn) {
-      (p.staves[sn].measures || []).forEach(function (m, mi) {
-        (m.voices || []).forEach(function (v) { (v || []).forEach(function (e) {
-          if (!e || !e.line || e.col == null || (e.kind !== 'note' && e.kind !== 'rest')) return;
-          (srcIndex[e.line] = srcIndex[e.line] || []).push({ col: e.col, ev: e, m: mi + 1 });
-        }); });
+    if (!D.book && D.result) D.result.pieces.forEach(function (p, k) {
+      if (k !== D.pieceIdx) { var sc = pieceScore(k, true); (sc && sc.play || []).forEach(function (ev) { if (!ev.drum && ev.line) (readIndex[ev.line] = readIndex[ev.line] || []).push(ev); }); }
+      if (p.staves) Object.keys(p.staves).forEach(function (sn) {
+        (p.staves[sn].measures || []).forEach(function (m, mi) {
+          (m.voices || []).forEach(function (v) { (v || []).forEach(function (e) {
+            if (!e || !e.line || e.col == null || (e.kind !== 'note' && e.kind !== 'rest')) return;
+            (srcIndex[e.line] = srcIndex[e.line] || []).push({ col: e.col, ev: e, m: mi + 1 });
+          }); });
+        });
       });
     });
     [readIndex, srcIndex].forEach(function (ix) { Object.keys(ix).forEach(function (k) { ix[k].sort(function (a, b) { return a.col - b.col; }); }); });
@@ -11224,7 +11228,7 @@ var PIANO = (function () {
         var nx = list.concat(srcs).filter(function (e) { return e.col - 1 >= b; }).sort(function (x, y) { return x.col - y.col; })[0];
         if (nx) m = nx.m;
       }
-      if (m != null) { res.measure = true; res.text = F$("Compás {0}", m); res.evs = D.current.play.filter(function (e) { return e.m === m && !e.drum; }); return res; }
+      if (m != null) { res.measure = true; res.text = F$("Compás {0}", m); var wd = wordAt(pos), sc = wd && pieceScore(wd.pk) || D.current; res.evs = sc.play.filter(function (e) { return e.m === m && !e.drum; }); return res; }
       kind = 'note';
     }
     if (!c.text.length) { res.text = T$('línea en blanco'); return res; }
@@ -11282,12 +11286,12 @@ var PIANO = (function () {
     rdLiveT = setTimeout(function () { rdLive.textContent = text || ''; }, 30);
   }
   function nvdaRead() { return readMode && prefs.readVoice === 'nvda'; }
-  var lastHand = null; // pentagrama en que estaba la lectura: la mano se dice solo cuando cambia
+  var lastHand = null; // palabra de la hoja en que estaba la lectura: la mano se dice solo cuando cambia
   function readAtCaret(kind, pos) {
     if (pos == null) showMark(brl.selectionStart);
     var at = pos == null ? brl.selectionStart : pos, r = readAt(at, kind), hw = null;
-    try { hw = sheetMeasures().filter(function (x) { return at >= x.pos && at < x.end && x.m != null; })[0]; } catch (e) {}
-    if (hw && hw.st != null) { if (kind === 'measure' && r.measure && hw.st !== lastHand) { var hn = handName(hw.st); if (hn) r.text += ', ' + hn; } lastHand = hw.st; }
+    hw = wordAt(at);
+    if (hw && hw.m != null && hw.st != null) { if (kind === 'measure' && r.measure) { var hn = handChange(lastHand, hw); if (hn) r.text += ', ' + hn; } lastHand = hw; }
     if (r.evs.length) previewEvents(r.evs, r.measure); else stopPreview();
     // NVDA ya dice «en blanco» y «espacio» por su cuenta; repetirlo en la región viva lo deja escrito en la línea braille
     if (nvdaRead()) { if (/^(línea en blanco|fin de línea|espacio)$/.test(r.text)) { clearTimeout(rdLiveT); rdLive.textContent = ''; } else sayNvda(r.text); }
@@ -11358,12 +11362,19 @@ var PIANO = (function () {
       var q = res && res.pieces[D.pieceIdx] || res && res.pieces[0];
       if (q) cur = B2M.buildXML(q, { title: '' });
     }
-    function add(line, col, m, st, own) { (idx[line] = idx[line] || []).push({ col: col, m: m, st: st, own: own }); }
-    (cur && cur.play || []).forEach(function (ev) { if (ev.line && ev.col != null) add(ev.line, ev.col, ev.m, ev.st); });
-    var p = !D.book && res && (res.pieces[D.pieceIdx] || res.pieces[0]);
-    if (p && p.staves) Object.keys(p.staves).forEach(function (sn) {
-      (p.staves[sn].measures || []).forEach(function (m, mi) {
-        (m.voices || []).forEach(function (vc) { (vc || []).forEach(function (e) { if (e && e.line && e.col != null && (e.kind === 'note' || e.kind === 'rest')) add(e.line, e.col, mi + 1, +sn, true); }); });
+    function add(line, col, m, st, own, pk) { (idx[line] = idx[line] || []).push({ col: col, m: m, st: st, own: own, pk: pk }); }
+    // todas las piezas de la hoja (las voces escritas una debajo de la otra son piezas), con la elegida primero
+    var ps = res && res.pieces || [], sel = ps[D.pieceIdx] ? D.pieceIdx : 0;
+    measCache = { v: v, cur: D.current, k: D.pieceIdx, words: words, sel: sel, scores: [], pieces: ps, voices: D.voices && D.voices.length === ps.length ? D.voices : null };
+    measCache.scores[sel] = cur; tagBank(cur, sel);
+    ps.forEach(function (p, k) {
+      if (D.book && k !== sel) return;
+      var sc = pieceScore(k, true);
+      (sc && sc.play || []).forEach(function (ev) { if (ev.line && ev.col != null) add(ev.line, ev.col, ev.m, ev.st, false, k); });
+      if (!D.book && p.staves) Object.keys(p.staves).forEach(function (sn) {
+        (p.staves[sn].measures || []).forEach(function (m, mi) {
+          (m.voices || []).forEach(function (vc) { (vc || []).forEach(function (e) { if (e && e.line && e.col != null && (e.kind === 'note' || e.kind === 'rest')) add(e.line, e.col, mi + 1, +sn, true, k); }); });
+        });
       });
     });
     var start = 0, prev = null;
@@ -11371,7 +11382,7 @@ var PIANO = (function () {
       var known = idx[li + 1] || [], uni = B2M.toUnicode(text, tbl), row = [], re = /[^\s\u2800]+/g, x;
       while ((x = re.exec(uni))) {
         var a = x.index, b = a + x[0].length, hits = known.filter(function (e) { return e.col - 1 >= a && e.col - 1 < b; }), hit = hits[0], own = hits.filter(function (e) { return e.own; })[0] || hit;
-        row.push({ pos: start + a, end: start + b, u: x[0], m: hit ? hit.m : null, st: own && own.st != null ? own.st : null, skip: false }); // st: pentagrama en que está escrita
+        row.push({ pos: start + a, end: start + b, u: x[0], m: hit ? hit.m : null, st: own && own.st != null ? own.st : null, pk: own ? own.pk : null, skip: false }); // st: pentagrama en que está escrita
       }
       if (known.length) row.forEach(function (w, i) {
         var before = row[i - 1], next = row.slice(i + 1).filter(function (y) { return y.m != null; })[0];
@@ -11386,19 +11397,35 @@ var PIANO = (function () {
         else if (prev && (i === 0 || i === 1 && before.skip) && prev.m === w.m && /⠐$/.test(prev.u)) w.skip = true; // compás partido con guion
       });
       row.forEach(function (w, i) { // repeticiones e indicaciones: la mano de la palabra anterior del renglón, o de la siguiente
-        if (w.st == null) w.st = i && row[i - 1].st != null ? row[i - 1].st : (row.slice(i + 1).filter(function (y) { return y.st != null; })[0] || {}).st;
+        if (w.st != null) return;
+        var nb = i && row[i - 1].st != null ? row[i - 1] : row.slice(i + 1).filter(function (y) { return y.st != null; })[0];
+        if (nb) { w.st = nb.st; w.pk = nb.pk; }
       });
-      words = words.concat(row);
+      row.forEach(function (w) { words.push(w); });
       if (known.length && row.length) prev = row[row.length - 1];
       start += text.length + 1;
     });
-    measCache = { v: v, cur: D.current, k: D.pieceIdx, words: words, score: cur, piece: p || null };
     return words;
   }
-  // nombre de la mano o la parte de un pentagrama; vacío si la partitura tiene uno solo
-  function handName(st) {
-    var pc = measCache && measCache.piece, nst = pc && pc.staves ? Object.keys(pc.staves).length : 0;
-    return st != null && nst > 1 ? B2M.staffLabel(st, nst, pc) : '';
+  function tagBank(sc, k) { // cada voz, con el sonido de su instrumento
+    var nm = measCache && measCache.voices && measCache.voices[k], b = nm && PIANO.bankForName(nm);
+    if (sc && b) (sc.play || []).forEach(function (ev) { ev.bank = b; });
+  }
+  // la partitura de una pieza de la hoja; con «cheap», solo si no son demasiadas para prepararlas todas de una vez
+  function pieceScore(k, cheap) {
+    if (!measCache || measCache.v !== brl.value || measCache.cur !== D.current || measCache.k !== D.pieceIdx) { try { sheetMeasures(); } catch (e) {} }
+    var M = measCache; if (!M || k == null || !M.pieces[k]) return null;
+    if (!M.scores[k] && !(cheap && M.pieces.length > 20)) { try { M.scores[k] = B2M.buildXML(M.pieces[k], { title: '' }); tagBank(M.scores[k], k); } catch (e) {} }
+    return M.scores[k] || null;
+  }
+  function wordAt(pos) { try { return sheetMeasures().filter(function (x) { return pos >= x.pos && pos < x.end; })[0] || null; } catch (e) { return null; } }
+  // qué mano, voz o pieza empieza en «to», viniendo de «from»; vacío si es la misma o si la partitura tiene una sola
+  function handChange(from, to) {
+    var M = measCache, pc = M && to && to.pk != null && M.pieces[to.pk]; if (!pc || to.st == null) return '';
+    var nst = pc.staves ? Object.keys(pc.staves).length : 0, newPiece = M.pieces.length > 1 && !D.book && !(from && from.pk === to.pk), out = [];
+    if (newPiece) { var nm = M.voices ? M.voices[to.pk] : pc.title; out.push(nm || F$("Pieza {0}", to.pk + 1)); }
+    if (nst > 1 && !(from && from.pk === to.pk && from.st === to.st)) out.push(B2M.staffLabel(to.st, nst, pc));
+    return out.join(', ');
   }
   function measureNumberAt(pos) {
     var w = null; try { w = sheetMeasures().filter(function (x) { return pos >= x.pos && pos < x.end; })[0]; } catch (e) {}
@@ -11411,7 +11438,7 @@ var PIANO = (function () {
     var pos = brl.selectionStart, words = [], L = lineAt(pos); try { words = sheetMeasures(); } catch (e) {}
     // la palabra del cursor; si está en un espacio o al final de la línea, la anterior de esa línea
     var w = words.filter(function (x) { return x.pos >= L.start && x.pos <= pos; }).pop() || words.filter(function (x) { return x.pos > pos && x.pos < L.start + L.text.length; })[0];
-    var cur = measCache && measCache.score, piece = measCache && measCache.piece;
+    var cur = w && w.m != null && pieceScore(w.pk), piece = cur && measCache.pieces[w.pk];
     if (!w || w.m == null || !cur) { announce(T$('El cursor no está en un compás.')); return; }
     var evs = cur.play.filter(function (e) { return !e.drum; }), staff = null;
     if (!all) {
@@ -11425,11 +11452,18 @@ var PIANO = (function () {
       if (staff != null) evs = evs.filter(function (e) { return e.st === staff; });
     }
     // el compás exacto: las notas ligadas que vienen del anterior suenan desde su comienzo, y nada pasa de su final
-    var a = cur.mStart[w.m - 1], b = w.m < cur.mStart.length ? cur.mStart[w.m] : cur.totalTicks, out = [];
-    evs.forEach(function (e) {
-      var from = Math.max(a, e.t), to = Math.min(b, e.t + e.d);
-      if (to - from > 1) out.push(Object.assign({}, e, { t: from, d: to - from }));
-    });
+    var out = [];
+    function cut(sc, list) {
+      if (w.m > sc.mStart.length) return;
+      var a = sc.mStart[w.m - 1], b = w.m < sc.mStart.length ? sc.mStart[w.m] : sc.totalTicks;
+      list.forEach(function (e) {
+        var from = Math.max(a, e.t), to = Math.min(b, e.t + e.d);
+        if (to - from > 1) out.push(Object.assign({}, e, { t: from - a, d: to - from }));
+      });
+    }
+    cut(cur, evs);
+    // voces escritas una debajo de la otra: con Mayúsculas suenan juntas
+    if (all && measCache.voices) measCache.pieces.forEach(function (q, k) { var sc = k !== w.pk && pieceScore(k); if (sc) cut(sc, sc.play.filter(function (e) { return !e.drum; })); });
     if (!out.length) { stopPreview(); announce(F$("Compás {0}: silencio.", w.m)); return; }
     var go = function () { previewEvents(out, true); };
     if (!usePiano()) { go(); return; }
@@ -11442,13 +11476,13 @@ var PIANO = (function () {
     var stops; try { stops = sheetMeasures().filter(function (w) { return !w.skip; }); } catch (er) { return; }
     if (!stops.some(function (w) { return w.m != null; })) return; // sin música: como siempre, por palabras
     var right = e.key === 'ArrowRight', pos = right ? brl.selectionEnd : brl.selectionStart;
-    var from = stops.filter(function (w) { return w.pos <= pos && w.m != null; }).pop();
+    var from = stops.filter(function (w) { return w.pos <= pos; }).pop(); if (from && from.m == null) from = null; // desde un título, la mano o la voz se dice siempre
     var to = right ? stops.filter(function (w) { return w.pos > pos; })[0] : stops.filter(function (w) { return w.pos < pos; }).pop();
     e.preventDefault();
     var np = to ? to.pos : right ? brl.value.length : 0;
     brl.setSelectionRange(np, np); scrollCaret(np);
     // la mano o la parte, solo cuando cambia respecto de donde estaba el cursor
-    var hand = to && !(from && from.st === to.st) ? handName(to.st) : '';
+    var hand = to ? handChange(from, to) : '';
     sayNvda(to && to.m != null ? F$("Compás {0}", to.m) + (hand ? ', ' + hand : '') : '');
   });
   function setReadVoice(v, msg) {
@@ -11468,7 +11502,7 @@ var PIANO = (function () {
       brl.readOnly = true;
       // la lectura empieza al comienzo de la hoja: el título y el compositor son parte de la partitura
       var p0 = 0;
-      if (usePiano()) { var need = {}, bankOf = bankFor(D.current); D.current.play.forEach(function (ev) { if (!ev.drum) need[bankOf(ev)] = true; }); Object.keys(need).forEach(function (b) { PIANO.load(b).catch(function () {}); }); }
+      if (usePiano()) { var need = {}, bankOf = bankFor(D.current); D.current.play.forEach(function (ev) { if (!ev.drum) need[bankOf(ev)] = true; }); (D.voices || []).forEach(function (n) { var b = PIANO.bankForName(n); if (b) need[b] = true; }); Object.keys(need).forEach(function (b) { PIANO.load(b).catch(function () {}); }); }
       var help = F$("Vista de lectura. Las flechas mueven el cursor y suena la nota{0}. Control y flechas, el compás. F4 para editar.", nv ? T$(' y se dice su nombre') : prefs.readVoice === 'app' ? T$('; la voz de la aplicación dice su nombre (NVDA más S silencia NVDA)') : '');
       // Escape devuelve NVDA al modo exploración y ahí las flechas no llegan a la hoja; quitar el foco y volver a darlo
       // hace que NVDA reciba un foco nuevo en el área de texto y pase solo al modo foco
